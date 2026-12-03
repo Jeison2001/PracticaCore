@@ -30,7 +30,7 @@ public class AcademicPracticeRepository : BaseRepository<AcademicPractice, int>,
             .Include(ap => ap.InscriptionModality)
                 .ThenInclude(im => im.StageModality)
             .Include(ap => ap.StateStage)
-            .FirstOrDefaultAsync(ap => ap.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(ap => ap.Id == id && ap.StatusRegister && ap.InscriptionModality.StatusRegister, cancellationToken);
 
         if (academicPractice == null) return null;
 
@@ -107,6 +107,12 @@ public class AcademicPracticeRepository : BaseRepository<AcademicPractice, int>,
         var tf = TeacherAssignmentLoader.ExtractTeacherFilters(filters);
         var remainingFilters = tf.Remaining;
         query = query.ApplyTeacherFilterById(_context, tf, confirmedOnly: true);
+
+        // Excluir registros eliminados lógicamente por defecto en vistas de consulta y exportaciones
+        if (!QueryableExtensions.HasStatusRegisterFilter(remainingFilters))
+        {
+            query = query.Where(ap => ap.StatusRegister && ap.InscriptionModality.StatusRegister);
+        }
 
         // Usar el sistema genérico de filtros en lugar de filtros manuales
         query = query.ApplyFilters<AcademicPractice, int>(remainingFilters);
@@ -272,6 +278,11 @@ public class AcademicPracticeRepository : BaseRepository<AcademicPractice, int>,
             .Where(ap => academicPracticeIds.Contains(ap.Id))
             .AsQueryable();
 
+        if (!QueryableExtensions.HasStatusRegisterFilter(filters))
+        {
+            query = query.Where(ap => ap.StatusRegister && ap.InscriptionModality.StatusRegister);
+        }
+
         // Usar el sistema genérico de filtros en lugar de filtros manuales
         query = query.ApplyFilters<AcademicPractice, int>(filters);
 
@@ -424,10 +435,8 @@ public class AcademicPracticeRepository : BaseRepository<AcademicPractice, int>,
             .Include(ap => ap.StateStage)
             .AsQueryable();
 
-        if (status.HasValue)
-        {
-            query = query.Where(ap => ap.StatusRegister == status.Value);
-        }
+        var effectiveStatus = status ?? true;
+        query = query.Where(ap => ap.StatusRegister == effectiveStatus && ap.InscriptionModality.StatusRegister);
 
         var academicPractices = await query
             .OrderByDescending(ap => ap.CreatedAt)
@@ -516,7 +525,7 @@ public class AcademicPracticeRepository : BaseRepository<AcademicPractice, int>,
         var academicPractice = await _context.AcademicPractices
             .AsNoTracking()
             .Include(ap => ap.StateStage)
-            .FirstOrDefaultAsync(ap => ap.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(ap => ap.Id == id && ap.StatusRegister && ap.InscriptionModality.StatusRegister, cancellationToken);
 
         if (academicPractice == null)
         {

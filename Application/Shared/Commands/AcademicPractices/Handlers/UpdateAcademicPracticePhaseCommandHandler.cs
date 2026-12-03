@@ -36,7 +36,7 @@ namespace Application.Shared.Commands.AcademicPractices.Handlers
         {
             var dto = request.Dto;
             var entity = await _academicPracticeRepository.GetByIdAsync(dto.Id);
-            if (entity == null) return false;
+            if (entity == null || !entity.StatusRegister) return false;
 
             // Crear copia del estado original para comparación
             var original = new AcademicPractice { Id = entity.Id, IdStateStage = entity.IdStateStage };

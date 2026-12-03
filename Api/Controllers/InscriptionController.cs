@@ -9,6 +9,7 @@ using Domain.Common.Extensions;
 using Domain.Constants;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace Api.Controllers
 {
@@ -28,7 +29,10 @@ namespace Api.Controllers
             _mediator = mediator;
         }
 
-        [RequirePermission(PermissionCodes.ModalidadesGrado.N3MGPG, PermissionCodes.ModalidadesGrado.N3MGPR)]
+        [RequirePermission(
+            PermissionCodes.ModalidadesGrado.N3MGPG,
+            PermissionCodes.ModalidadesGrado.N3MGPR,
+            PermissionCodes.ModalidadesGrado.N3MGPE)]
         [HttpGet]
         public async Task<IActionResult> GetAll([FromQuery] PaginatedRequest request)
         {
@@ -48,7 +52,11 @@ namespace Api.Controllers
             return Ok(new ApiResponse<PaginatedResult<InscriptionWithStudentsResponseDto>> { Success = true, Data = result });
         }
 
-        [RequirePermission(PermissionCodes.ModalidadesGrado.N2MGC, PermissionCodes.ModalidadesGrado.N3MGPG, PermissionCodes.ModalidadesGrado.N3MGPR)]
+        [RequirePermission(
+            PermissionCodes.ModalidadesGrado.N2MGC,
+            PermissionCodes.ModalidadesGrado.N3MGPG,
+            PermissionCodes.ModalidadesGrado.N3MGPR,
+            PermissionCodes.ModalidadesGrado.N3MGPE)]
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
@@ -58,12 +66,13 @@ namespace Api.Controllers
                     allowUnconfirmedStudent: true,
                     ct,
                     PermissionCodes.ModalidadesGrado.N3MGPG,
-                    PermissionCodes.ModalidadesGrado.N3MGPR))
+                    PermissionCodes.ModalidadesGrado.N3MGPR,
+                    PermissionCodes.ModalidadesGrado.N3MGPE))
             {
                 return Forbid();
             }
 
-            var result = await _mediator.Send(new GetInscriptionWithStudentsQuery(id));
+            var result = await _mediator.Send(new GetInscriptionWithStudentsQuery(id, User.GetCurrentUserInfo()), ct);
             return Ok(new ApiResponse<InscriptionWithStudentsResponseDto> { Success = true, Data = result });
         }
 
@@ -74,7 +83,8 @@ namespace Api.Controllers
             if (this.IsCrossActorAccessDenied(
                     id,
                     PermissionCodes.ModalidadesGrado.N3MGPR,
-                    PermissionCodes.ModalidadesGrado.N3MGPG))
+                    PermissionCodes.ModalidadesGrado.N3MGPG,
+                    PermissionCodes.ModalidadesGrado.N3MGPE))
             {
                 return Forbid();
             }
@@ -114,6 +124,52 @@ namespace Api.Controllers
                 new RespondInscriptionInvitationCommand(id, Accept: false, User.GetCurrentUserInfo()),
                 ct);
             return Ok(new ApiResponse<InscriptionWithStudentsResponseDto> { Success = true, Data = result });
+        }
+
+        [RequirePermission(PermissionCodes.ModalidadesGrado.N2MGR, PermissionCodes.ModalidadesGrado.N2MGC)]
+        [HttpPost("{id}/companions")]
+        public async Task<IActionResult> AddCompanionsOnce(int id, [FromBody] AddInscriptionCompanionsDto dto)
+        {
+            var ct = HttpContext?.RequestAborted ?? CancellationToken.None;
+            var result = await _mediator.Send(
+                new AddInscriptionCompanionsOnceCommand(id, dto, User.GetCurrentUserInfo()),
+                ct);
+            return Ok(new ApiResponse<InscriptionWithStudentsResponseDto>
+            {
+                Success = true,
+                Data = result,
+                Messages = new List<string> { "Compañero(s) agregado(s) exitosamente. Esta modificación única ya quedó registrada." }
+            });
+        }
+
+        [RequirePermission(PermissionCodes.ModalidadesGrado.N3MGPE)]
+        [HttpGet("{id}/deletion-eligibility")]
+        public async Task<IActionResult> GetDeletionEligibility(int id)
+        {
+            var ct = HttpContext?.RequestAborted ?? CancellationToken.None;
+            var result = await _mediator.Send(new GetInscriptionDeletionEligibilityQuery(id), ct);
+            return Ok(new ApiResponse<InscriptionDeletionEligibilityDto> { Success = true, Data = result });
+        }
+
+        [RequirePermission(PermissionCodes.ModalidadesGrado.N3MGPE)]
+        [HttpDelete("{id}")]
+        public async Task<IActionResult> Delete(
+            int id,
+            [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] DeleteInscriptionModalityDto? dto = null,
+            [FromQuery] string? reason = null)
+        {
+            var ct = HttpContext?.RequestAborted ?? CancellationToken.None;
+            var effectiveReason = !string.IsNullOrWhiteSpace(dto?.Reason) ? dto.Reason : (reason ?? string.Empty);
+            var result = await _mediator.Send(
+                new DeleteInscriptionModalityCommand(id, effectiveReason, User.GetCurrentUserInfo()),
+                ct);
+
+            return Ok(new ApiResponse<DeleteInscriptionModalityResponseDto>
+            {
+                Success = true,
+                Data = result,
+                Messages = new List<string> { "Registro de selección de modalidad eliminado (borrado lógico) exitosamente." }
+            });
         }
 
     }

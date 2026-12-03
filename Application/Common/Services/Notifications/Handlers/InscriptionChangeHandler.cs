@@ -33,6 +33,9 @@ namespace Application.Common.Services.Notifications.Handlers
 
         public async Task HandleChangeAsync(InscriptionModality oldEntity, InscriptionModality newEntity, CancellationToken cancellationToken = default)
         {
+            if (!newEntity.StatusRegister)
+                return;
+
             // Solo procesar si cambió el estado
             if (oldEntity.IdStateInscription != newEntity.IdStateInscription)
             {
@@ -50,6 +53,9 @@ namespace Application.Common.Services.Notifications.Handlers
 
         public async Task HandleCreationAsync(InscriptionModality entity, CancellationToken cancellationToken = default)
         {
+            if (!entity.StatusRegister)
+                return;
+
             _logger.LogInformation("Iniciando procesamiento de notificaciones para nueva inscripción ID: {InscriptionId}", entity.Id);
 
             try

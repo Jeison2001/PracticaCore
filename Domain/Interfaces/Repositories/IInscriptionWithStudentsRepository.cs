@@ -27,5 +27,11 @@ namespace Domain.Interfaces.Repositories
             long? cursorId = null,
             DateTimeOffset? cursorCreatedAt = null,
             bool skipTotalCount = false);
+
+        /// <summary>
+        /// Obtiene la inscripción aplicando bloqueo de fila (SELECT ... FOR UPDATE en PostgreSQL)
+        /// cuando existe una transacción relacional activa, evitando condiciones de carrera.
+        /// </summary>
+        Task<InscriptionModality?> GetByIdForUpdateAsync(int id, CancellationToken cancellationToken = default);
     }
 }

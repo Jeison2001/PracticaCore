@@ -296,6 +296,10 @@ namespace Infrastructure.Repositories
             {
                 proposalsQuery = proposalsQuery.Where(p => p.StatusRegister == status.Value);
             }
+            else if (!QueryableExtensions.HasStatusRegisterFilter(remainingFilters))
+            {
+                proposalsQuery = proposalsQuery.Where(p => p.StatusRegister && p.InscriptionModality.StatusRegister);
+            }
             proposalsQuery = proposalsQuery.AsNoTracking(); // Mejora el rendimiento para consultas de solo lectura
 
             // Preparar campo de ordenamiento dinámico

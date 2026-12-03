@@ -65,7 +65,7 @@ namespace Infrastructure.Repositories
                 var pattern = LikePattern(studentName);
                 query = query.Where(im => _context.Set<UserInscriptionModality>().Any(uim =>
                     uim.IdInscriptionModality == im.Id &&
-                    uim.StatusRegister &&
+                    (uim.StatusRegister || (!im.StatusRegister && uim.OperationRegister == "ANULADO_POR_INSCRIPCION")) &&
                     uim.User != null &&
                     (EF.Functions.ILike(EF.Functions.Unaccent(uim.User.FirstName + " " + uim.User.LastName), pattern) ||
                      EF.Functions.ILike(EF.Functions.Unaccent(uim.User.FirstName), pattern) ||
@@ -158,15 +158,24 @@ namespace Infrastructure.Repositories
                 };
             }
 
-            // Estudiantes SOLO de la página (una sola consulta extra con la navegación User)
+            // Estudiantes SOLO de la página (una sola consulta extra con la navegación User).
+            // Para inscripciones anuladas (StatusRegister == false), incluimos los vínculos marcados con
+            // ANULADO_POR_INSCRIPCION para preservar trazabilidad de estudiantes en auditoría administrativa.
             var pageIds = pageRows.Select(r => r.Inscription.Id).ToList();
+            var inactivePageIds = pageRows
+                .Where(r => !r.Inscription.StatusRegister)
+                .Select(r => r.Inscription.Id)
+                .ToHashSet();
+
             var students = await _context.Set<UserInscriptionModality>()
                 .Include(uim => uim.User)
                 .AsNoTracking()
-                .Where(uim => pageIds.Contains(uim.IdInscriptionModality) && uim.StatusRegister)
+                .Where(uim => pageIds.Contains(uim.IdInscriptionModality) &&
+                              (uim.StatusRegister || uim.OperationRegister == "ANULADO_POR_INSCRIPCION"))
                 .ToListAsync(cancellationToken);
 
             var studentsByInscription = students
+                .Where(s => s.StatusRegister || inactivePageIds.Contains(s.IdInscriptionModality))
                 .GroupBy(s => s.IdInscriptionModality)
                 .ToDictionary(g => g.Key, g => g.ToList());
 
@@ -195,6 +204,19 @@ namespace Infrastructure.Repositories
                 CursorCreatedAt = lastRow?.Inscription.CreatedAt,
                 CursorId = lastRow != null ? (long)lastRow.Inscription.Id : null,
             };
+        }
+
+        public async Task<InscriptionModality?> GetByIdForUpdateAsync(int id, CancellationToken cancellationToken = default)
+        {
+            if (_context.Database.IsRelational() && _context.Database.CurrentTransaction != null)
+            {
+                return await _context.Set<InscriptionModality>()
+                    .FromSqlInterpolated($@"SELECT * FROM ""InscriptionModality"" WHERE ""Id"" = {id} FOR UPDATE")
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
+
+            return await _context.Set<InscriptionModality>()
+                .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         }
 
         /// <summary>Patrón ILIKE insensible a mayúsculas y acentos/tildes con escapes básicos de comodines.</summary>

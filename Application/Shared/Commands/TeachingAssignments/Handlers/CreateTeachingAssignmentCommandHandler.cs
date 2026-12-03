@@ -51,6 +51,10 @@ namespace Application.Shared.Commands.TeachingAssignments.Handlers
         public async Task<TeachingAssignmentDto> Handle(CreateTeachingAssignmentCommand request, CancellationToken cancellationToken)
         {
             var dto = request.Dto;
+            var parentInscription = await _unitOfWork.GetRepository<InscriptionModality, int>().GetByIdAsync(dto.IdInscriptionModality);
+            if (parentInscription != null && !parentInscription.StatusRegister)
+                throw new InvalidOperationException("No se pueden asignar docentes a una inscripción que fue eliminada/inactivada.");
+
             // Obtener el tipo de asignación para conocer el código y límite
             var type = await _typeRepository.GetByIdAsync(dto.IdTypeTeachingAssignment);
             if (type == null)

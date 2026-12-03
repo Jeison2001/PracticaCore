@@ -8,6 +8,7 @@ namespace Domain.Constants
         [
             PermissionCodes.ModalidadesGrado.N3MGPR,
             PermissionCodes.ModalidadesGrado.N3MGPG,
+            PermissionCodes.ModalidadesGrado.N3MGPE,
         ];
 
         public static readonly string[] PgPropuestaRead =

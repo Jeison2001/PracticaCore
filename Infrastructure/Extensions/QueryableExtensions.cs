@@ -9,6 +9,11 @@ namespace Infrastructure.Extensions
     /// </summary>
     public static class QueryableExtensions
     {
+        public static bool HasStatusRegisterFilter(IDictionary<string, string>? filters) =>
+            filters != null && filters.Keys.Any(k =>
+                string.Equals(k, nameof(BaseEntity<int>.StatusRegister), StringComparison.OrdinalIgnoreCase) ||
+                k.StartsWith(nameof(BaseEntity<int>.StatusRegister) + "@", StringComparison.OrdinalIgnoreCase));
+
         /// <summary>
         /// Aplica filtros dinámicos a una consulta IQueryable utilizando FilterBuilder
         /// </summary>

@@ -37,8 +37,12 @@ namespace Application.Shared.Commands.AcademicPractices.Handlers
         {
             var dto = request.Dto;
             var academicPractice = await _academicPracticeRepository.GetByIdAsync(dto.Id);
-            if (academicPractice == null)
+            if (academicPractice == null || !academicPractice.StatusRegister)
                 return false;
+
+            var parentInscription = await _unitOfWork.GetRepository<InscriptionModality, int>().GetByIdAsync(dto.Id);
+            if (parentInscription != null && !parentInscription.StatusRegister)
+                throw new InvalidOperationException("No se puede modificar una práctica académica cuya inscripción fue eliminada/inactivada.");
 
             // Snapshot para notificaciones y deduplicación de observaciones
             var originalStateId = academicPractice.IdStateStage;

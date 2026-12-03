@@ -110,6 +110,9 @@ namespace Tests.UnitTests.Api.Authorization
 
             var academicPracticeController = ReadRepoFile(repoRoot, "Api", "Controllers", "AcademicPracticeController.cs");
             academicPracticeController.Should().NotContain(PermissionCodes.Configuraciones.N3CFSU);
+
+            var inscriptionController = ReadRepoFile(repoRoot, "Api", "Controllers", "InscriptionController.cs");
+            inscriptionController.Should().NotContain(PermissionCodes.Configuraciones.N3CFSU);
         }
 
         [Fact]
@@ -150,6 +153,9 @@ namespace Tests.UnitTests.Api.Authorization
                 content.Should().NotContain(
                     PermissionCodes.ModalidadesGrado.N3MGPG,
                     $"'{relativePath}' no debe referenciar {PermissionCodes.ModalidadesGrado.N3MGPG}");
+                content.Should().NotContain(
+                    PermissionCodes.ModalidadesGrado.N3MGPE,
+                    $"'{relativePath}' no debe referenciar {PermissionCodes.ModalidadesGrado.N3MGPE}");
             }
         }
 
@@ -172,6 +178,7 @@ namespace Tests.UnitTests.Api.Authorization
                 {
                     permissions.Should().NotContain(PermissionCodes.ModalidadesGrado.N3MGPR);
                     permissions.Should().NotContain(PermissionCodes.ModalidadesGrado.N3MGPG);
+                    permissions.Should().NotContain(PermissionCodes.ModalidadesGrado.N3MGPE);
                 }
             }
 
@@ -196,6 +203,7 @@ namespace Tests.UnitTests.Api.Authorization
                     {
                         perms.Should().NotContain(PermissionCodes.ModalidadesGrado.N3MGPR);
                         perms.Should().NotContain(PermissionCodes.ModalidadesGrado.N3MGPG);
+                        perms.Should().NotContain(PermissionCodes.ModalidadesGrado.N3MGPE);
                     }
                 }
                 else if (value is IReadOnlyDictionary<string, IReadOnlySet<string>> mappedPermissions)
@@ -209,6 +217,7 @@ namespace Tests.UnitTests.Api.Authorization
                         {
                             perms.Should().NotContain(PermissionCodes.ModalidadesGrado.N3MGPR);
                             perms.Should().NotContain(PermissionCodes.ModalidadesGrado.N3MGPG);
+                            perms.Should().NotContain(PermissionCodes.ModalidadesGrado.N3MGPE);
                         }
                     }
                 }

@@ -48,6 +48,9 @@ namespace Application.Shared.Commands.InscriptionModalities.Handlers
             if (entity == null)
                 throw new KeyNotFoundException($"InscriptionModality with ID {request.Id} not found.");
 
+            if (!entity.StatusRegister)
+                throw new InvalidOperationException("No se puede modificar una inscripción que ya fue eliminada/inactivada.");
+
             var originalStateId = entity.IdStateInscription;
             var originalObservations = entity.Observations;
 

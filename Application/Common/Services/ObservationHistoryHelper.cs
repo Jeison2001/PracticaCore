@@ -54,19 +54,32 @@ namespace Application.Common.Services
             string observations,
             CancellationToken cancellationToken = default,
             string? result = null,
-            int? effectiveStateStageId = null)
+            int? effectiveStateStageId = null,
+            bool requireAuditPersistence = false)
         {
             if (evaluatorId <= 0)
+            {
+                if (requireAuditPersistence)
+                    throw new InvalidOperationException("Se requiere un usuario autenticado válido para registrar la trazabilidad de auditoría.");
                 return;
+            }
             var evalTypeRepo = unitOfWork.GetRepository<EvaluationType, int>();
             if (evalTypeRepo == null)
+            {
+                if (requireAuditPersistence)
+                    throw new InvalidOperationException("No se pudo acceder al repositorio de tipos de evaluación para registrar auditoría.");
                 return;
+            }
 
             var evalType = await evalTypeRepo.GetFirstOrDefaultAsync(
-                et => et.Code == evaluationTypeCode, cancellationToken);
+                et => et.Code == evaluationTypeCode && et.StatusRegister, cancellationToken);
 
             if (evalType == null)
+            {
+                if (requireAuditPersistence)
+                    throw new InvalidOperationException($"No se encontró el tipo de evaluación activo '{evaluationTypeCode}' requerido para auditoría.");
                 return;
+            }
 
             if (string.IsNullOrWhiteSpace(result) && effectiveStateStageId is > 0)
             {
@@ -79,7 +92,11 @@ namespace Application.Common.Services
 
             var evalRepo = unitOfWork.GetRepository<Evaluation, int>();
             if (evalRepo == null)
+            {
+                if (requireAuditPersistence)
+                    throw new InvalidOperationException("No se pudo acceder al repositorio de evaluaciones para registrar auditoría.");
                 return;
+            }
 
             await evalRepo.AddAsync(new Evaluation
             {
@@ -88,7 +105,11 @@ namespace Application.Common.Services
                 IdEvaluator = evaluatorId,
                 IdEvaluationType = evalType.Id,
                 Result = string.IsNullOrWhiteSpace(result) ? null : result.Trim(),
-                Observations = observations
+                Observations = observations,
+                IdUserCreatedAt = evaluatorId,
+                CreatedAt = DateTimeOffset.UtcNow,
+                OperationRegister = "OBSERVATION_HISTORY",
+                StatusRegister = true
             });
         }
     }

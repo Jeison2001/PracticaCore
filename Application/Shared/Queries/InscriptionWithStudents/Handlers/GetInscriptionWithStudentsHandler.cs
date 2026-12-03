@@ -1,6 +1,8 @@
+using Application.Shared.Commands.InscriptionWithStudents.Handlers;
 using Application.Shared.DTOs.InscriptionModalities;
 using Application.Shared.DTOs.UserInscriptionModalities;
 using Application.Shared.DTOs.InscriptionWithStudents;
+using Domain.Constants;
 using Domain.Entities;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -17,6 +19,9 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
         private readonly IRepository<StateInscription, int> _stateInscriptionRepository;
         private readonly IRepository<StageModality, int> _stageModalityRepository;
         private readonly IRepository<User, int> _userRepository;
+        private readonly IRepository<Evaluation, int> _evaluationRepository;
+        private readonly IRepository<Document, int> _documentRepository;
+        private readonly IRepository<TeachingAssignment, int> _teachingAssignmentRepository;
 
         public GetInscriptionWithStudentsHandler(
             IMediator mediator,
@@ -25,7 +30,10 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
             IRepository<Modality, int> modalityRepository,
             IRepository<StateInscription, int> stateInscriptionRepository,
             IRepository<StageModality, int> stageModalityRepository,
-            IRepository<User, int> userRepository)
+            IRepository<User, int> userRepository,
+            IRepository<Evaluation, int> evaluationRepository,
+            IRepository<Document, int> documentRepository,
+            IRepository<TeachingAssignment, int> teachingAssignmentRepository)
         {
             _mediator = mediator;
             _logger = logger;
@@ -34,6 +42,9 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
             _stateInscriptionRepository = stateInscriptionRepository;
             _stageModalityRepository = stageModalityRepository;
             _userRepository = userRepository;
+            _evaluationRepository = evaluationRepository;
+            _documentRepository = documentRepository;
+            _teachingAssignmentRepository = teachingAssignmentRepository;
         }
 
         public async Task<InscriptionWithStudentsResponseDto> Handle(
@@ -68,14 +79,21 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
                     throw new KeyNotFoundException($"No se encontró el periodo académico, la modalidad o el estado de inscripción asociada al registro con ID {request.Id}");
                 }
 
-                // 3. Obtener todos los estudiantes asociados a esta modalidad
+                // 3. Obtener todos los estudiantes asociados a esta modalidad.
+                // Para inscripciones anuladas (StatusRegister == false), incluimos los vínculos marcados con
+                // ANULADO_POR_INSCRIPCION para preservar la trazabilidad en auditoría administrativa.
+                var studentFilters = new Dictionary<string, string>
+                {
+                    { "IdInscriptionModality", request.Id.ToString() }
+                };
+                if (inscriptionModalityDto.StatusRegister)
+                {
+                    studentFilters["StatusRegister"] = "true";
+                }
+
                 var studentsQuery = new GetAllEntitiesQuery<UserInscriptionModality, int, UserInscriptionModalityDto>
                 {
-                    Filters = new Dictionary<string, string>
-                    {
-                        { "IdInscriptionModality", request.Id.ToString() },
-                        { "StatusRegister", "true" }
-                    },
+                    Filters = studentFilters,
                     PageNumber = 1,
                     PageSize = 0 // Contrato: PageSize <= 0 = sin paginación (los de esta inscripción)
                 };
@@ -83,7 +101,11 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
                 var studentsResult = await _mediator.Send(studentsQuery, cancellationToken);
 
                 // 4. Obtener los nombres de los estudiantes (una sola consulta por lote)
-                var students = studentsResult.Items.ToList();
+                var students = studentsResult.Items
+                    .Where(s => s.StatusRegister ||
+                                (!inscriptionModalityDto.StatusRegister &&
+                                 string.Equals(s.OperationRegister, "ANULADO_POR_INSCRIPCION", StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
                 var studentUserIds = students.Select(s => s.IdUser).Distinct().ToList();
                 var usersById = (await _userRepository.GetAllAsync(u => studentUserIds.Contains(u.Id)))
                     .ToDictionary(u => u.Id);
@@ -104,7 +126,71 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
                     }
                 }
 
-                // 5. Construir y devolver la respuesta
+                // 5. Calcular metadatos de edición única de compañeros y trazabilidad de anulación
+                var activeStudentsCount = students.Count(s => s.StatusRegister);
+                var hasUsedCompanionEdit = string.Equals(
+                        inscriptionModalityDto.OperationRegister,
+                        AddInscriptionCompanionsOnceCommandHandler.CompanionsAddedOnceOperation,
+                        StringComparison.OrdinalIgnoreCase)
+                    || await _evaluationRepository.AnyAsync(
+                        e => e.EntityType == nameof(InscriptionModality)
+                             && e.EntityId == request.Id
+                             && e.StatusRegister
+                             && e.Result == AddInscriptionCompanionsOnceCommandHandler.CompanionsAddedOnceOperation,
+                        cancellationToken);
+
+                var callerUserId = request.CurrentUser?.UserId;
+                var isCallerConfirmedMember = !callerUserId.HasValue || callerUserId.Value <= 0
+                    ? false
+                    : students.Any(s => s.IdUser == callerUserId.Value && s.IsConfirmed && s.StatusRegister);
+
+                var hasBlockingChildren = false;
+                if (isCallerConfirmedMember &&
+                    inscriptionModalityDto.StatusRegister &&
+                    !inscriptionModalityDto.IsFinalRejection &&
+                    !stateInscription.IsFinalStateForStage &&
+                    string.Equals(stateInscription.Code, StateInscriptionCodes.Pendiente, StringComparison.OrdinalIgnoreCase) &&
+                    !inscriptionModalityDto.IdStageModality.HasValue &&
+                    modality.MaxStudents > 1 &&
+                    !hasUsedCompanionEdit &&
+                    activeStudentsCount < modality.MaxStudents)
+                {
+                    hasBlockingChildren =
+                        await _documentRepository.AnyAsync(
+                            d => d.IdInscriptionModality == request.Id && d.StatusRegister,
+                            cancellationToken)
+                        || await _teachingAssignmentRepository.AnyAsync(
+                            ta => ta.IdInscriptionModality == request.Id && ta.StatusRegister && ta.RevocationDate == null,
+                            cancellationToken);
+                }
+
+                var canAddCompanions = isCallerConfirmedMember
+                    && inscriptionModalityDto.StatusRegister
+                    && !inscriptionModalityDto.IsFinalRejection
+                    && !stateInscription.IsFinalStateForStage
+                    && string.Equals(stateInscription.Code, StateInscriptionCodes.Pendiente, StringComparison.OrdinalIgnoreCase)
+                    && !inscriptionModalityDto.IdStageModality.HasValue
+                    && modality.MaxStudents > 1
+                    && !hasUsedCompanionEdit
+                    && activeStudentsCount < modality.MaxStudents
+                    && !hasBlockingChildren;
+
+                string? cancellationReason = null;
+                if (!inscriptionModalityDto.StatusRegister)
+                {
+                    var cancelEval = await _evaluationRepository.GetFirstOrDefaultAsync(
+                        e => e.EntityType == nameof(InscriptionModality)
+                             && e.EntityId == request.Id
+                             && e.StatusRegister
+                             && e.Result == "ANULADO",
+                        cancellationToken);
+                    cancellationReason = cancelEval?.Observations
+                        ?? (!string.IsNullOrWhiteSpace(inscriptionModalityDto.OperationRegister)
+                            ? inscriptionModalityDto.OperationRegister
+                            : null);
+                }
+
+                // 6. Construir y devolver la respuesta
                 return new InscriptionWithStudentsResponseDto
                 {
                     InscriptionModality = inscriptionModalityDto,
@@ -114,7 +200,12 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
                     StateInscriptionCode = stateInscription.Code, // Código del estado de la inscripción
                     StageModalityName = stageModality?.Name, // Obtener el nombre de la etapa de modalidad
                     StageOrder = stageModality?.StageOrder, // Obtener el orden de la etapa
-                    Students = students
+                    Students = students,
+                    MaxSpecificObjectives = modality.MaxSpecificObjectives,
+                    MaxStudents = modality.MaxStudents,
+                    HasUsedCompanionEdit = hasUsedCompanionEdit,
+                    CanAddCompanions = canAddCompanions,
+                    CancellationReason = cancellationReason
                 };
             }
             catch (KeyNotFoundException)

@@ -160,7 +160,7 @@ namespace Infrastructure.Repositories
 
         public async Task<IDatabaseTransaction> BeginTransactionAsync(CancellationToken ct = default)
         {
-            var dbTransaction = _context.Database.IsRelational()
+            var dbTransaction = _context.Database.IsRelational() && _context.Database.CurrentTransaction == null
                 ? await _context.Database.BeginTransactionAsync(ct)
                 : null;
 

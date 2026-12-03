@@ -14,5 +14,9 @@ namespace Application.Shared.DTOs.InscriptionWithStudents
         public List<UserInscriptionModalityDto> Students { get; set; } = new();
         public string? StateInscriptionCode { get; set; } // Código del estado de la inscripción
         public int? MaxSpecificObjectives { get; set; }
+        public int MaxStudents { get; set; } = 1;
+        public bool HasUsedCompanionEdit { get; set; }
+        public bool CanAddCompanions { get; set; }
+        public string? CancellationReason { get; set; }
     }
 }

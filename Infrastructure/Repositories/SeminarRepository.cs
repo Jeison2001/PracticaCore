@@ -27,7 +27,7 @@ namespace Infrastructure.Repositories
                 .Include(x => x.InscriptionModality)
                     .ThenInclude(im => im.StageModality)
                 .Include(x => x.StateStage)
-                .FirstOrDefaultAsync(x => x.Id == id);
+                .FirstOrDefaultAsync(x => x.Id == id && x.StatusRegister && x.InscriptionModality.StatusRegister);
 
             if (entity == null) return null;
 
@@ -49,6 +49,11 @@ namespace Infrastructure.Repositories
             var query = _context.Seminars
                 .AsNoTracking()
                 .AsQueryable();
+
+            if (!QueryableExtensions.HasStatusRegisterFilter(filters))
+            {
+                query = query.Where(x => x.StatusRegister && x.InscriptionModality.StatusRegister);
+            }
 
             query = query.ApplyFilters<Seminar, int>(filters);
             query = ApplySpecificFilters(query, filters);
@@ -170,10 +175,8 @@ namespace Infrastructure.Repositories
                 .Include(x => x.StateStage)
                 .Where(x => inscriptionIds.Contains(x.Id));
 
-            if (status.HasValue)
-            {
-                query = query.Where(x => x.StatusRegister == status.Value);
-            }
+            var effectiveStatus = status ?? true;
+            query = query.Where(x => x.StatusRegister == effectiveStatus && x.InscriptionModality.StatusRegister);
 
             var items = await query
                 .OrderByDescending(x => x.CreatedAt)
@@ -210,7 +213,12 @@ namespace Infrastructure.Repositories
             filters ??= new Dictionary<string, string>();
             var query = _context.Seminars
                 .AsNoTracking()
-                .Where(x => x.InscriptionModality.TeachingAssignments.Any(ta => ta.IdTeacher == teacherId));
+                .Where(x => x.InscriptionModality.TeachingAssignments.Any(ta => ta.IdTeacher == teacherId && ta.StatusRegister && ta.RevocationDate == null && ta.IsConfirmed));
+
+            if (!QueryableExtensions.HasStatusRegisterFilter(filters))
+            {
+                query = query.Where(x => x.StatusRegister && x.InscriptionModality.StatusRegister);
+            }
 
             query = query.ApplyFilters<Seminar, int>(filters);
             query = ApplySpecificFilters(query, filters);

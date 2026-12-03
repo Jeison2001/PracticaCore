@@ -271,6 +271,9 @@ namespace Application.Common.Services.Jobs
 
         public Task HandleInscriptionCreationAsync(int inscriptionId) => HandleEntityCreationAsync<InscriptionModality, int>(inscriptionId);
 
+        public Task HandleUserInscriptionInvitationAsync(int userInscriptionModalityId) =>
+            HandleEntityCreationAsync<UserInscriptionModality, int>(userInscriptionModalityId);
+
         public async Task HandleCoTerminalChangeAsync(int entityId, int oldStateId)
         {
             try

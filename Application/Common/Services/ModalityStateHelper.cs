@@ -27,6 +27,12 @@ namespace Application.Common.Services
             bool allowCrossStageWithinSameModality,
             CancellationToken cancellationToken = default)
         {
+            var inscriptionCheck = await unitOfWork.GetRepository<InscriptionModality, int>().GetByIdAsync(inscriptionModalityId);
+            if (inscriptionCheck != null && !inscriptionCheck.StatusRegister)
+            {
+                throw new InvalidOperationException("No se puede cambiar el estado de una inscripción que fue eliminada/inactivada.");
+            }
+
             var stateStageRepo = unitOfWork.GetRepository<StateStage, int>();
             var currentState = await stateStageRepo.GetByIdAsync(originalStateId);
             var newState = await stateStageRepo.GetByIdAsync(newStateId);

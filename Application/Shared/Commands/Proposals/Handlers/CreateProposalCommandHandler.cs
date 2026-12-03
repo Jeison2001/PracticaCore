@@ -40,8 +40,8 @@ namespace Application.Shared.Commands.Proposals.Handlers
             // 1. Validar que existe la inscripción de modalidad
             var inscriptionModalityRepo = _unitOfWork.GetRepository<InscriptionModality, int>();
             var inscription = await inscriptionModalityRepo.GetByIdAsync(request.Dto.Id);
-            if (inscription == null)
-                throw new InvalidOperationException($"No se encontró la inscripción de modalidad con ID {request.Dto.Id}");
+            if (inscription == null || !inscription.StatusRegister)
+                throw new InvalidOperationException($"No se encontró una inscripción de modalidad activa con ID {request.Dto.Id}");
 
             if (request.CurrentUser?.UserId is not int userId ||
                 userId <= 0 ||

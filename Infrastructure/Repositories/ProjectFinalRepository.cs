@@ -52,6 +52,13 @@ namespace Infrastructure.Repositories
             // Aquí podrías aplicar filtros adicionales si lo deseas
             // projectFinalsQuery = ...
 
+            if (!QueryableExtensions.HasStatusRegisterFilter(remainingFilters))
+            {
+                projectFinalsQuery = projectFinalsQuery.Where(x =>
+                    x.StatusRegister &&
+                    _context.Set<InscriptionModality>().Any(im => im.Id == x.Id && im.StatusRegister));
+            }
+
             // Con cursor (cursorId + cursorCreatedAt) la paginación es keyset
             // (CreatedAt DESC, Id DESC) con coste constante; skipTotalCount omite el COUNT.
             var paginatedResult = await projectFinalsQuery
@@ -232,6 +239,13 @@ namespace Infrastructure.Repositories
                 var linePattern = TeacherAssignmentLoader.LikePattern(pf.ResearchLineName);
                 projectFinalsQuery = projectFinalsQuery.Where(x => _context.Set<Proposal>().Any(p =>
                     p.Id == x.Id && EF.Functions.ILike(EF.Functions.Unaccent(p.ResearchLine.Name), linePattern)));
+            }
+
+            if (!QueryableExtensions.HasStatusRegisterFilter(pf.Remaining))
+            {
+                projectFinalsQuery = projectFinalsQuery.Where(x =>
+                    x.StatusRegister &&
+                    _context.Set<InscriptionModality>().Any(im => im.Id == x.Id && im.StatusRegister));
             }
 
             // Con cursor (cursorId + cursorCreatedAt) la paginación es keyset

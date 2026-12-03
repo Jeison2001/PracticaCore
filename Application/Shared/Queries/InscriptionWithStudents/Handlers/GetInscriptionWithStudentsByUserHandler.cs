@@ -1,6 +1,8 @@
+using Application.Shared.Commands.InscriptionWithStudents.Handlers;
 using Application.Shared.DTOs.InscriptionModalities;
 using Application.Shared.DTOs.UserInscriptionModalities;
 using Application.Shared.DTOs.InscriptionWithStudents;
+using Domain.Constants;
 using Domain.Entities;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -18,6 +20,9 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
         private readonly IRepository<User, int> _userRepository;
         private readonly IRepository<UserInscriptionModality, int> _userInscriptionModalityRepository;
         private readonly IRepository<InscriptionModality, int> _inscriptionModalityRepository;
+        private readonly IRepository<Evaluation, int> _evaluationRepository;
+        private readonly IRepository<Document, int> _documentRepository;
+        private readonly IRepository<TeachingAssignment, int> _teachingAssignmentRepository;
 
         public GetInscriptionWithStudentsByUserHandler(
             IMediator mediator,
@@ -27,7 +32,10 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
             IRepository<StateInscription, int> stateInscriptionRepository,
             IRepository<User, int> userRepository,
             IRepository<UserInscriptionModality, int> userInscriptionModalityRepository,
-            IRepository<InscriptionModality, int> inscriptionModalityRepository)
+            IRepository<InscriptionModality, int> inscriptionModalityRepository,
+            IRepository<Evaluation, int> evaluationRepository,
+            IRepository<Document, int> documentRepository,
+            IRepository<TeachingAssignment, int> teachingAssignmentRepository)
         {
             _mediator = mediator;
             _logger = logger;
@@ -37,6 +45,9 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
             _userRepository = userRepository;
             _userInscriptionModalityRepository = userInscriptionModalityRepository;
             _inscriptionModalityRepository = inscriptionModalityRepository;
+            _evaluationRepository = evaluationRepository;
+            _documentRepository = documentRepository;
+            _teachingAssignmentRepository = teachingAssignmentRepository;
         }
 
         public async Task<List<InscriptionWithStudentsResponseDto>> Handle(
@@ -58,9 +69,12 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
                 var inscriptionModalityIds = studentRegistrations.Select(sr => sr.IdInscriptionModality).Distinct().ToList();
 
                 // 3. Obtener todos los registros de modalidad correspondientes
+                // Por defecto solo se devuelven inscripciones activas (StatusRegister == true) para que
+                // inscripciones eliminadas lógicamente no bloqueen ni reaparezcan en vistas del estudiante.
+                var effectiveStatus = request.Status ?? true;
                 var inscriptionModalities = await _inscriptionModalityRepository.GetAllAsync(
                     filter: rm => inscriptionModalityIds.Contains(rm.Id) &&
-                                  (request.Status == null || rm.StatusRegister == request.Status));
+                                  rm.StatusRegister == effectiveStatus);
 
                 // 4. Obtener todos los estudiantes asociados a estos registros de modalidad
                 var allStudentRegistrations = await _userInscriptionModalityRepository.GetAllAsync(
@@ -91,17 +105,36 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
                 var modalitiesDict = modalities.ToDictionary(m => m.Id);
                 var statesDict = states.ToDictionary(s => s.Id);
 
-                // 7. Obtener información de los usuarios para los nombres
+                // 7. Obtener información de los usuarios en una sola consulta (evita N+1)
                 var userIds = allStudentRegistrations.Select(s => s.IdUser).Distinct().ToList();
-                var users = new Dictionary<int, User>();
+                var users = userIds.Count > 0
+                    ? (await _userRepository.GetAllAsync(u => userIds.Contains(u.Id))).ToDictionary(u => u.Id)
+                    : new Dictionary<int, User>();
 
-                foreach (var userId in userIds)
+                var loadedInscriptionIds = inscriptionModalities.Select(im => im.Id).Distinct().ToList();
+                var editedOnceIds = loadedInscriptionIds.Count > 0
+                    ? (await _evaluationRepository.GetAllAsync(
+                            e => e.EntityType == nameof(InscriptionModality)
+                                 && loadedInscriptionIds.Contains(e.EntityId)
+                                 && e.StatusRegister
+                                 && e.Result == AddInscriptionCompanionsOnceCommandHandler.CompanionsAddedOnceOperation))
+                        .Select(e => e.EntityId)
+                        .ToHashSet()
+                    : new HashSet<int>();
+
+                var idsWithDocsOrTeachers = new HashSet<int>();
+                if (loadedInscriptionIds.Count > 0)
                 {
-                    var user = await _userRepository.GetByIdAsync(userId);
-                    if (user != null)
-                    {
-                        users[userId] = user;
-                    }
+                    var docIds = (await _documentRepository.GetAllAsync(
+                        d => d.IdInscriptionModality.HasValue
+                             && loadedInscriptionIds.Contains(d.IdInscriptionModality.Value)
+                             && d.StatusRegister))
+                        .Select(d => d.IdInscriptionModality!.Value);
+                    var teacherIds = (await _teachingAssignmentRepository.GetAllAsync(
+                        ta => loadedInscriptionIds.Contains(ta.IdInscriptionModality) && ta.StatusRegister && ta.RevocationDate == null))
+                        .Select(ta => ta.IdInscriptionModality);
+                    idsWithDocsOrTeachers.UnionWith(docIds);
+                    idsWithDocsOrTeachers.UnionWith(teacherIds);
                 }
 
                 // 8. Construir la respuesta para cada modalidad
@@ -135,6 +168,7 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
                         Observations = inscriptionModality.Observations,
                         CreatedAt = inscriptionModality.CreatedAt,
                         UpdatedAt = inscriptionModality.UpdatedAt,
+                        OperationRegister = inscriptionModality.OperationRegister,
                         StatusRegister = inscriptionModality.StatusRegister
                     };
 
@@ -173,6 +207,24 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
                         }
                     }
 
+                    var hasUsedCompanionEdit = string.Equals(
+                            inscriptionModality.OperationRegister,
+                            AddInscriptionCompanionsOnceCommandHandler.CompanionsAddedOnceOperation,
+                            StringComparison.OrdinalIgnoreCase)
+                        || editedOnceIds.Contains(inscriptionModality.Id);
+
+                    var isCallerConfirmedMember = studentDtos.Any(s => s.IdUser == request.IdUser && s.IsConfirmed && s.StatusRegister);
+                    var canAddCompanions = isCallerConfirmedMember
+                        && inscriptionModality.StatusRegister
+                        && !inscriptionModality.IsFinalRejection
+                        && !stateInscription.IsFinalStateForStage
+                        && string.Equals(stateInscription.Code, StateInscriptionCodes.Pendiente, StringComparison.OrdinalIgnoreCase)
+                        && !inscriptionModality.IdStageModality.HasValue
+                        && modality.MaxStudents > 1
+                        && !hasUsedCompanionEdit
+                        && studentDtos.Count < modality.MaxStudents
+                        && !idsWithDocsOrTeachers.Contains(inscriptionModality.Id);
+
                     // Añadir la modalidad completa a la respuesta
                     resultItems.Add(new InscriptionWithStudentsResponseDto
                     {
@@ -182,7 +234,10 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
                         StateInscriptionName = stateInscription.Name,
                         StateInscriptionCode = stateInscription.Code, // Código del estado de la inscripción
                         Students = studentDtos,
-                        MaxSpecificObjectives = modality.MaxSpecificObjectives
+                        MaxSpecificObjectives = modality.MaxSpecificObjectives,
+                        MaxStudents = modality.MaxStudents,
+                        HasUsedCompanionEdit = hasUsedCompanionEdit,
+                        CanAddCompanions = canAddCompanions
                     });
                 }
 

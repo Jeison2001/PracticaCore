@@ -72,6 +72,13 @@ namespace Infrastructure.Repositories
                 }
             }
 
+            if (!QueryableExtensions.HasStatusRegisterFilter(remainingFilters))
+            {
+                presentationsQuery = presentationsQuery.Where(x =>
+                    x.StatusRegister &&
+                    _context.Set<InscriptionModality>().Any(im => im.Id == x.Id && im.StatusRegister));
+            }
+
             // 4. Paginar ProjectPresentations
             var paginatedResult = await presentationsQuery
                 .ToPaginatedResultAsync<ProjectPresentation, int>(

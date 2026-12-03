@@ -1,5 +1,6 @@
 using Domain.Common.Users;
 using Domain.Constants;
+using Domain.Entities;
 using Domain.Exceptions;
 using Domain.Interfaces.Repositories;
 
@@ -18,6 +19,11 @@ namespace Application.Common.Services
             string[] managementAndReviewerPerms,
             CancellationToken cancellationToken = default)
         {
+            var inscription = await unitOfWork.GetRepository<InscriptionModality, int>().GetByIdAsync(entityId);
+            if (inscription != null && !inscription.StatusRegister)
+            {
+                throw new InvalidOperationException("No se puede modificar una modalidad cuya inscripción fue eliminada/inactivada.");
+            }
             if (currentUser == null ||
                 currentUser.UserId is not > 0 ||
                 currentUser.Permissions is not { Count: > 0 } perms)
