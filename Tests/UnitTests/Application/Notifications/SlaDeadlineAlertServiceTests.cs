@@ -376,6 +376,50 @@ namespace Tests.UnitTests.Application.Notifications
         }
 
         [Fact]
+        public async Task CommitteeOverdue_FiresForEmprendimientoRadicadoPropuesta_AndEmailsCommitteeReviewer()
+        {
+            var nowUtc = new DateTimeOffset(2026, 5, 20, 14, 0, 0, TimeSpan.Zero);
+            var clock = new ManualTimeProvider(nowUtc);
+            using var ctx = CreateInMemoryContext();
+            SeedBaseCatalog(ctx, nowUtc);
+
+            // Permisos: revisión de Emprendimiento (N3EMSGR) asignado a comite.pg@unicesar.edu.co (User 3)
+            ctx.Set<Permission>().Add(new Permission { Id = 11, Code = PermissionCodes.Emprendimiento.N3EMSGR, Description = "Revisión Emprendimiento", StatusRegister = true });
+            ctx.Set<UserPermission>().Add(new UserPermission { Id = 11, IdUser = 3, IdPermission = 11, StatusRegister = true });
+
+            // Catálogo de Emprendimiento: modalidad, fase y estado radicado
+            ctx.Set<Modality>().Add(new Modality { Id = 8, Code = ModalityCodes.Emprendimiento, Name = "Emprendimiento", MaximumTermPeriods = 4, StatusRegister = true });
+            ctx.Set<StageModality>().Add(new StageModality { Id = 8, IdModality = 8, StageOrder = 1, Code = StageModalityCodes.EmpFasePropuesta, Name = "Fase 1: Propuesta / Modelo de Negocio", StatusRegister = true });
+            ctx.Set<StateStage>().Add(new StateStage { Id = 15, IdStageModality = 8, Code = StateStageCodes.EmpPropRadicado, Name = "Propuesta Radicada", StatusRegister = true });
+
+            var t11 = SubtractBusinessDaysColombia(nowUtc, 11);
+
+            // Inscripción 22: EMPRENDIMIENTO con propuesta radicada hace 11 días hábiles
+            ctx.Set<InscriptionModality>().Add(new InscriptionModality
+            {
+                Id = 22, IdModality = 8, IdStateInscription = 2, IdAcademicPeriod = 3, IdStageModality = 8,
+                CreatedAt = t11, UpdatedAt = t11, StatusRegister = true
+            });
+            ctx.Set<Entrepreneurship>().Add(new Entrepreneurship
+            {
+                Id = 22, IdStateStage = 15, InitiativeTitle = "App de delivery local", CreatedAt = t11, UpdatedAt = t11, StatusRegister = true
+            });
+            ctx.Set<UserInscriptionModality>().Add(new UserInscriptionModality { Id = 22, IdInscriptionModality = 22, IdUser = 1, IsConfirmed = true, StatusRegister = true });
+
+            await ctx.SaveChangesAsync();
+
+            var (service, sentEmails) = BuildFullPipeline(ctx, clock);
+            var summary = await service.ProcessDueAlertsAsync();
+
+            summary.AlertsTriggered.Should().Be(1);
+            sentEmails.Should().ContainSingle();
+            sentEmails.Should().OnlyContain(e => e.ToAddresses.Contains("comite.pg@unicesar.edu.co"));
+            var mail = sentEmails[0];
+            WebUtility.HtmlDecode(mail.Subject).Should().Contain("Emprendimiento");
+            WebUtility.HtmlDecode(mail.Body).Should().Contain("propuesta de Emprendimiento (Fase 1)");
+        }
+
+        [Fact]
         public async Task DefenseReminder_FiresOnlyWithin48HoursFutureWindow()
         {
             var nowUtc = new DateTimeOffset(2026, 5, 20, 15, 0, 0, TimeSpan.Zero);

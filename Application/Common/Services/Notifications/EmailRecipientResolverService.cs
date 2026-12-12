@@ -452,6 +452,7 @@ namespace Application.Common.Services.Notifications
                     (ModalityCodes.GradoPromedio, _) => PermissionCodes.GradoPromedio.N3GPSGR,
                     (ModalityCodes.CoTerminal, _) => PermissionCodes.CoTerminal.N3CTSGR,
                     (ModalityCodes.SeminarioAct, _) => PermissionCodes.Seminario.N3SASGR,
+                    (ModalityCodes.Emprendimiento, _) => PermissionCodes.Emprendimiento.N3EMSGR,
                     _ => null
                 };
 

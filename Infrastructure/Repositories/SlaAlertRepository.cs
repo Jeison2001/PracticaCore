@@ -196,6 +196,8 @@ namespace Infrastructure.Repositories
                             ? (i.AcademicAverage != null && i.AcademicAverage.StateStage != null && i.AcademicAverage.StateStage.IsRejectionState)
                         : i.Modality != null && i.Modality.Code == ModalityCodes.SaberPro
                             ? (i.SaberPro != null && i.SaberPro.StateStage != null && i.SaberPro.StateStage.IsRejectionState)
+                        : i.Modality != null && i.Modality.Code == ModalityCodes.Emprendimiento
+                            ? (i.Entrepreneurship != null && i.Entrepreneurship.StateStage != null && i.Entrepreneurship.StateStage.IsRejectionState)
                         : false,
 
                     ExtensionActivityAt =
@@ -221,11 +223,14 @@ namespace Infrastructure.Repositories
                             ? (i.AcademicAverage.UpdatedAt ?? i.AcademicAverage.CreatedAt)
                         : i.Modality != null && i.Modality.Code == ModalityCodes.SaberPro && i.SaberPro != null
                             ? (i.SaberPro.UpdatedAt ?? i.SaberPro.CreatedAt)
+                        : i.Modality != null && i.Modality.Code == ModalityCodes.Emprendimiento && i.Entrepreneurship != null
+                            ? (i.Entrepreneurship.UpdatedAt ?? i.Entrepreneurship.CreatedAt)
                         : (i.UpdatedAt ?? i.CreatedAt),
 
                     ProposalTitle = i.Proposal != null && i.Proposal.StatusRegister ? i.Proposal.Title : null,
                     PracticeTitle = i.AcademicPractice != null ? i.AcademicPractice.Title : null,
                     ArticleTitle = i.ScientificArticle != null ? i.ScientificArticle.ArticleTitle : null,
+                    EntrepreneurshipTitle = i.Entrepreneurship != null ? i.Entrepreneurship.InitiativeTitle : null,
                     CoTerminalProgram = i.CoTerminal != null ? i.CoTerminal.PostgraduateProgramName : null,
                     CoTerminalUniversity = i.CoTerminal != null ? i.CoTerminal.UniversityName : null,
                     SeminarName = i.Seminar != null ? i.Seminar.SeminarName : null,
@@ -241,6 +246,7 @@ namespace Infrastructure.Repositories
                     SeminarObs = i.Seminar != null ? i.Seminar.Observations : null,
                     AverageObs = i.AcademicAverage != null ? i.AcademicAverage.Observations : null,
                     SaberProObs = i.SaberPro != null ? i.SaberPro.Observations : null,
+                    EntrepreneurshipObs = i.Entrepreneurship != null ? i.Entrepreneurship.Observations : null,
 
                     ScheduledDateTime = i.ProjectPresentation != null && i.ProjectPresentation.StatusRegister ? i.ProjectPresentation.ScheduledDateTime : null,
                     PresentationModality = i.ProjectPresentation != null && i.ProjectPresentation.StatusRegister ? i.ProjectPresentation.PresentationModality : null,
@@ -947,6 +953,7 @@ namespace Infrastructure.Repositories
                 ModalityCodes.PublicacionArticulo => r.ArticleTitle,
                 ModalityCodes.CoTerminal => FirstNonEmpty(r.CoTerminalProgram, r.CoTerminalUniversity),
                 ModalityCodes.SeminarioAct => r.SeminarName,
+                ModalityCodes.Emprendimiento => r.EntrepreneurshipTitle,
                 _ => null
             };
 
@@ -972,6 +979,7 @@ namespace Infrastructure.Repositories
                 ModalityCodes.SeminarioAct => r.SeminarObs,
                 ModalityCodes.GradoPromedio => r.AverageObs,
                 ModalityCodes.SaberPro => r.SaberProObs,
+                ModalityCodes.Emprendimiento => r.EntrepreneurshipObs,
                 _ => null
             };
 
@@ -1012,6 +1020,7 @@ namespace Infrastructure.Repositories
             public string? ProposalTitle { get; set; }
             public string? PracticeTitle { get; set; }
             public string? ArticleTitle { get; set; }
+            public string? EntrepreneurshipTitle { get; set; }
             public string? CoTerminalProgram { get; set; }
             public string? CoTerminalUniversity { get; set; }
             public string? SeminarName { get; set; }
@@ -1026,6 +1035,7 @@ namespace Infrastructure.Repositories
             public string? SeminarObs { get; set; }
             public string? AverageObs { get; set; }
             public string? SaberProObs { get; set; }
+            public string? EntrepreneurshipObs { get; set; }
             public DateTimeOffset? ScheduledDateTime { get; set; }
             public string? PresentationModality { get; set; }
             public string? LocationOrLink { get; set; }

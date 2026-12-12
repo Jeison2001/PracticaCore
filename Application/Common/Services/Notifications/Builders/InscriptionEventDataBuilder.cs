@@ -188,7 +188,8 @@ namespace Application.Common.Services.Notifications.Builders
             {ModalityCodes.SeminarioAct, "<li>Preparar y presentar el seminario de actualización</li><li>Obtener aprobación del comité</li>"},
             {ModalityCodes.PublicacionArticulo, "<li>Gestionar la publicación del artículo científico</li><li>Verificar indexación en Publindex/Scimago/Scopus</li>"},
             {ModalityCodes.GradoPromedio, "<li>Tramitar grado por promedio académico</li><li>Verificar cumplimiento de requisitos</li>"},
-            {ModalityCodes.SaberPro, "<li>Gestionar grado según resultados Saber Pro</li><li>Entregar documentación requerida</li>"}
+            {ModalityCodes.SaberPro, "<li>Gestionar grado según resultados Saber Pro</li><li>Entregar documentación requerida</li>"},
+            {ModalityCodes.Emprendimiento, "<li>Descargar la Ficha Modelo de Negocio y la Guía del Plan de Negocios en la plataforma</li><li>Preparar la radicación de la Fase 1 (Carta, Recibido de la Unidad de Emprendimiento y Ficha)</li>"}
         };
 
         private string GetNextStepsByModality(string modalityCode)

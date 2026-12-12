@@ -46,7 +46,9 @@ namespace Application.Common.Services.Notifications
             "SP_RADICADO",
             "GP_RADICADO",
             "CT_RADICADO",
-            "SEM_RADICADO"
+            "SEM_RADICADO",
+            StateStageCodes.EmpPropRadicado,
+            StateStageCodes.EmpPlanRadicado
         };
 
         private readonly ISlaAlertRepository _slaAlertRepository;
@@ -493,6 +495,8 @@ namespace Application.Common.Services.Notifications
                 "GP_RADICADO" => "Revisión y verificación de requisitos de Grado por Promedio",
                 "CT_RADICADO" => "Revisión y dictamen del Comité sobre documentación de modalidad Co-Terminal",
                 "SEM_RADICADO" => "Revisión y dictamen del Comité sobre documentación de Seminario de Actualización",
+                StateStageCodes.EmpPropRadicado => "Revisión y dictamen del Comité sobre la propuesta de Emprendimiento (Fase 1)",
+                StateStageCodes.EmpPlanRadicado => "Revisión y dictamen del Comité sobre el Plan de Negocios de Emprendimiento (Fase 2)",
                 _ => "Revisión y dictamen del Comité sobre documentación radicada"
             };
         }

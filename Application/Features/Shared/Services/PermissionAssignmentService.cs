@@ -58,6 +58,12 @@ namespace Application.Features.Shared.Services
                     PermissionCodes.SaberPro.N2SPR,
                     PermissionCodes.SaberPro.N2SPC,
                 ],
+                [ModalityCodes.Emprendimiento] =
+                [
+                    PermissionCodes.Emprendimiento.N1EM,
+                    PermissionCodes.Emprendimiento.N2EMR,
+                    PermissionCodes.Emprendimiento.N2EMC,
+                ],
             };
 
         public static string[] GetInitialStudentPermissionsForModality(string? modalityCode)
