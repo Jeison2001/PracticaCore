@@ -171,6 +171,21 @@ namespace Application.Features.Shared.Services
                 }
             }
 
+            var entrepreneurship = await unitOfWork.GetRepository<Entrepreneurship, int>().GetByIdAsync(inscriptionModalityId);
+            if (entrepreneurship != null && entrepreneurship.StatusRegister)
+            {
+                var state = await stateStageRepo.GetByIdAsync(entrepreneurship.IdStateStage);
+                if (HasEntrepreneurshipProgress(entrepreneurship, state))
+                {
+                    blockingReasons.Add("La modalidad Emprendimiento ya registra avance o información diligenciada.");
+                }
+                else
+                {
+                    initialExtensionEntity = entrepreneurship;
+                    initialExtensionEntityName = nameof(Entrepreneurship);
+                }
+            }
+
             // 7. Documentos activos cargados
             var activeDocs = (await unitOfWork.GetRepository<Document, int>()
                 .GetAllAsync(d => d.IdInscriptionModality == inscriptionModalityId && d.StatusRegister)).ToList();
@@ -232,7 +247,6 @@ namespace Application.Features.Shared.Services
             || ap.PracticeStartDate.HasValue
             || ap.PracticeEndDate.HasValue
             || (ap.PracticeHours.HasValue && ap.PracticeHours.Value != 640)
-            || ap.IsEmprendimiento
             || !string.IsNullOrWhiteSpace(ap.Observations)
             || !string.IsNullOrWhiteSpace(ap.EvaluatorObservations)
             || ap.AvalApprovalDate.HasValue
@@ -254,6 +268,14 @@ namespace Application.Features.Shared.Services
             || s.AttendancePercentage.HasValue
             || s.FinalGrade.HasValue
             || !string.IsNullOrWhiteSpace(s.Observations);
+
+        private static bool HasEntrepreneurshipProgress(Entrepreneurship e, StateStage? state) =>
+            (state != null && !state.IsInitialState)
+            || !string.IsNullOrWhiteSpace(e.InitiativeTitle)
+            || !string.IsNullOrWhiteSpace(e.EconomicSector)
+            || !string.IsNullOrWhiteSpace(e.MethodologicalAdvisorName)
+            || e.PitchApprovalDate.HasValue
+            || !string.IsNullOrWhiteSpace(e.Observations);
 
         private static bool HasScientificArticleProgress(ScientificArticle sa, StateStage? state) =>
             (state != null && !state.IsInitialState)

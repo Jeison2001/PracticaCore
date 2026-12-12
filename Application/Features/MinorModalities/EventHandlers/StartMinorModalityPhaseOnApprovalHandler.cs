@@ -26,6 +26,7 @@ namespace Application.Features.MinorModalities.EventHandlers
             [ModalityCodes.PublicacionArticulo] = [PermissionCodes.PublicacionArticulo.N1PC, PermissionCodes.PublicacionArticulo.N2PCR, PermissionCodes.PublicacionArticulo.N2PCC],
             [ModalityCodes.GradoPromedio]       = [PermissionCodes.GradoPromedio.N1GP, PermissionCodes.GradoPromedio.N2GPES, PermissionCodes.GradoPromedio.N2GPR],
             [ModalityCodes.SaberPro]            = [PermissionCodes.SaberPro.N1SP,   PermissionCodes.SaberPro.N2SPR, PermissionCodes.SaberPro.N2SPC],
+            [ModalityCodes.Emprendimiento]      = [PermissionCodes.Emprendimiento.N1EM, PermissionCodes.Emprendimiento.N2EMR, PermissionCodes.Emprendimiento.N2EMC],
         };
 
         private readonly IUnitOfWork _unitOfWork;
@@ -146,6 +147,12 @@ namespace Application.Features.MinorModalities.EventHandlers
                     var saberProRepo = _unitOfWork.GetRepository<SaberPro, int>();
                     if (!await saberProRepo.AnyAsync(x => x.Id == id, cancellationToken))
                         await saberProRepo.AddAsync(new SaberPro { Id = id, IdStateStage = targetStateStageId, IdUserCreatedAt = userId, OperationRegister = operationRegister, StatusRegister = true, CreatedAt = DateTimeOffset.UtcNow });
+                    break;
+
+                case ModalityCodes.Emprendimiento:
+                    var entrepreneurshipRepo = _unitOfWork.GetRepository<Entrepreneurship, int>();
+                    if (!await entrepreneurshipRepo.AnyAsync(x => x.Id == id, cancellationToken))
+                        await entrepreneurshipRepo.AddAsync(new Entrepreneurship { Id = id, IdStateStage = targetStateStageId, IdUserCreatedAt = userId, OperationRegister = operationRegister, StatusRegister = true, CreatedAt = DateTimeOffset.UtcNow });
                     break;
             }
         }

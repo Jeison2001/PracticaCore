@@ -36,7 +36,8 @@ namespace Infrastructure.Repositories
             nameof(Seminar),
             nameof(ScientificArticle),
             nameof(AcademicAverage),
-            nameof(SaberPro)
+            nameof(SaberPro),
+            nameof(Entrepreneurship)
         };
 
         private readonly AppDbContext _context;
@@ -50,7 +51,8 @@ namespace Infrastructure.Repositories
         {
             ["PUBLICACION_ARTICULO"] = new[] { "stage", "stateStage", "journalCategory", "issn", "acceptanceDate" },
             ["PROYECTO_GRADO"] = new[] { "stage", "stateStage", "researchLine" },
-            ["PRACTICA_ACADEMICA"] = new[] { "stage", "stateStage", "hours", "isEmprendimiento" },
+            ["PRACTICA_ACADEMICA"] = new[] { "stage", "stateStage", "hours" },
+            ["EMPRENDIMIENTO"] = new[] { "stage", "stateStage" },
             ["COTERMINAL"] = new[] { "stateStage", "average" },
             ["SEMINARIO_ACT"] = new[] { "stateStage", "grade", "attendance" },
             ["GRADO_PROMEDIO"] = new[] { "stateStage", "average", "hasFailedSubjects" },
@@ -368,9 +370,6 @@ namespace Infrastructure.Repositories
                         query = query.Where(i => i.AcademicPractice != null
                             && i.AcademicPractice.StateStage != null
                             && stateCodes!.Contains(i.AcademicPractice.StateStage.Code));
-                    if (scope.IsEmprendimiento.HasValue)
-                        query = query.Where(i => i.AcademicPractice != null
-                            && i.AcademicPractice.IsEmprendimiento == scope.IsEmprendimiento.Value);
                     if (scope.MinHours.HasValue)
                         query = query.Where(i => i.AcademicPractice != null && i.AcademicPractice.PracticeHours >= scope.MinHours.Value);
                     if (scope.MaxHours.HasValue)
@@ -430,6 +429,13 @@ namespace Infrastructure.Repositories
                         query = query.Where(i => i.SaberPro != null
                             && i.SaberPro.ResultQuintile != null
                             && scope.ResultQuintiles.Contains(i.SaberPro.ResultQuintile));
+                    break;
+
+                case "EMPRENDIMIENTO":
+                    if (hasStateCodes)
+                        query = query.Where(i => i.Entrepreneurship != null
+                            && i.Entrepreneurship.StateStage != null
+                            && stateCodes!.Contains(i.Entrepreneurship.StateStage.Code));
                     break;
             }
 
@@ -1375,17 +1381,8 @@ namespace Infrastructure.Repositories
 
                 case "PRACTICA_ACADEMICA":
                 {
-                    b.DistributionLabel = "Tipo de práctica";
-                    var paRaw = await baseQuery.Where(i => i.AcademicPractice != null)
-                        .GroupBy(i => i.AcademicPractice!.IsEmprendimiento)
-                        .Select(g => new { g.Key, Count = g.Count() })
-                        .ToListAsync(ct);
-                    b.Distribution = paRaw
-                        .Select(x => new CategoryCount(
-                            x.Key ? "true" : "false",
-                            x.Key ? "Emprendimiento" : "Práctica",
-                            x.Count))
-                        .ToList();
+                    b.DistributionLabel = null;
+                    b.Distribution = new List<CategoryCount>();
 
                     var hoursQuery = baseQuery
                         .Where(i => i.AcademicPractice != null && i.AcademicPractice.PracticeHours != null)
@@ -1407,6 +1404,30 @@ namespace Infrastructure.Repositories
                         .Take(10)
                         .ToListAsync(ct);
                     b.TopEntities = topInstitutions.Select(x => new CategoryCount(x.Name, x.Name, x.Count)).ToList();
+                    break;
+                }
+
+                case "EMPRENDIMIENTO":
+                {
+                    b.DistributionLabel = "Sector económico";
+                    var empRaw = await baseQuery.Where(i => i.Entrepreneurship != null)
+                        .GroupBy(i => i.Entrepreneurship!.EconomicSector)
+                        .Select(g => new { g.Key, Count = g.Count() })
+                        .ToListAsync(ct);
+                    b.Distribution = empRaw
+                        .Select(x => new CategoryCount(x.Key ?? "", string.IsNullOrWhiteSpace(x.Key) ? "Sin dato" : x.Key, x.Count))
+                        .OrderByDescending(c => c.Count)
+                        .ToList();
+
+                    b.TopEntitiesLabel = "Top iniciativas de emprendimiento";
+                    var topEmp = await baseQuery
+                        .Where(i => i.Entrepreneurship != null && i.Entrepreneurship.InitiativeTitle != null && i.Entrepreneurship.InitiativeTitle != "")
+                        .GroupBy(i => i.Entrepreneurship!.InitiativeTitle!)
+                        .Select(g => new { Name = g.Key, Count = g.Count() })
+                        .OrderByDescending(x => x.Count)
+                        .Take(10)
+                        .ToListAsync(ct);
+                    b.TopEntities = topEmp.Select(x => new CategoryCount(x.Name, x.Name, x.Count)).ToList();
                     break;
                 }
 
@@ -2077,7 +2098,6 @@ namespace Infrastructure.Repositories
                         ResearchSubLine = i.Proposal != null && i.Proposal.ResearchSubLine != null ? i.Proposal.ResearchSubLine.Name : null,
 
                         PracticeTitle = i.AcademicPractice != null ? i.AcademicPractice.Title : null,
-                        PracticeIsEmprendimiento = i.AcademicPractice != null ? (bool?)i.AcademicPractice.IsEmprendimiento : null,
                         PracticeInstitution = i.AcademicPractice != null ? i.AcademicPractice.InstitutionName : null,
                         PracticeHours = i.AcademicPractice != null ? i.AcademicPractice.PracticeHours : null,
 
@@ -2098,7 +2118,10 @@ namespace Infrastructure.Repositories
                         HasFailedSubjects = i.AcademicAverage != null ? i.AcademicAverage.HasFailedSubjects : null,
 
                         SaberProQuintile = i.SaberPro != null ? i.SaberPro.ResultQuintile : null,
-                        SaberProScore = i.SaberPro != null ? i.SaberPro.ResultScore : null
+                        SaberProScore = i.SaberPro != null ? i.SaberPro.ResultScore : null,
+
+                        EmpInitiativeTitle = i.Entrepreneurship != null ? i.Entrepreneurship.InitiativeTitle : null,
+                        EmpEconomicSector = i.Entrepreneurship != null ? i.Entrepreneurship.EconomicSector : null
                     })
                     .ToListAsync(ct);
 
@@ -2176,9 +2199,6 @@ namespace Infrastructure.Repositories
                 "PRACTICA_ACADEMICA" => (
                     ext.PracticeTitle ?? "",
                     JoinParts(
-                        ext.PracticeIsEmprendimiento.HasValue
-                            ? (ext.PracticeIsEmprendimiento.Value ? "Emprendimiento" : "Práctica")
-                            : null,
                         ext.PracticeInstitution,
                         ext.PracticeHours.HasValue ? $"{ext.PracticeHours.Value} h" : null)),
 
@@ -2226,6 +2246,11 @@ namespace Infrastructure.Repositories
                         ext.SaberProScore.HasValue
                             ? $"Puntaje: {ext.SaberProScore.Value.ToString("0.##", CultureInfo.InvariantCulture)}"
                             : null)),
+
+                "EMPRENDIMIENTO" => (
+                    ext.EmpInitiativeTitle ?? "",
+                    JoinParts(
+                        !string.IsNullOrWhiteSpace(ext.EmpEconomicSector) ? $"Sector: {ext.EmpEconomicSector}" : null)),
 
                 _ => ("", "")
             };
@@ -2313,7 +2338,6 @@ namespace Infrastructure.Repositories
             public string? ResearchLine { get; set; }
             public string? ResearchSubLine { get; set; }
             public string? PracticeTitle { get; set; }
-            public bool? PracticeIsEmprendimiento { get; set; }
             public string? PracticeInstitution { get; set; }
             public int? PracticeHours { get; set; }
             public string? ArticleTitle { get; set; }
@@ -2330,6 +2354,8 @@ namespace Infrastructure.Repositories
             public bool? HasFailedSubjects { get; set; }
             public string? SaberProQuintile { get; set; }
             public decimal? SaberProScore { get; set; }
+            public string? EmpInitiativeTitle { get; set; }
+            public string? EmpEconomicSector { get; set; }
         }
     }
 }

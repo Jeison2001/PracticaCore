@@ -13,5 +13,6 @@ namespace Domain.Constants
         public const string PublicacionArticulo  = "PUBLICACION_ARTICULO";
         public const string GradoPromedio        = "GRADO_PROMEDIO";
         public const string SaberPro             = "SABER_PRO";
+        public const string Emprendimiento       = "EMPRENDIMIENTO";
     }
 }

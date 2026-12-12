@@ -40,5 +40,19 @@ namespace Domain.Constants
         public const string SustAprobada              = "SUST_APROBADA";
         public const string SustNoAprobadaReintento   = "SUST_NO_APROBADA_REINTENTO";
         public const string SustReprobadaFinal        = "SUST_REPROBADA_FINAL";
+
+        // Emprendimiento - Fase 1: Propuesta / Modelo de Negocio
+        public const string EmpPropPendiente     = "EMP_PROP_PENDIENTE";
+        public const string EmpPropRadicado      = "EMP_PROP_RADICADO";
+        public const string EmpPropObservaciones = "EMP_PROP_OBSERVACIONES";
+        public const string EmpPropAprobado      = "EMP_PROP_APROBADO";
+        public const string EmpPropRechazado     = "EMP_PROP_RECHAZADO";
+
+        // Emprendimiento - Fase 2: Plan de Negocios
+        public const string EmpPlanPendiente     = "EMP_PLAN_PENDIENTE";
+        public const string EmpPlanRadicado      = "EMP_PLAN_RADICADO";
+        public const string EmpPlanObservaciones = "EMP_PLAN_OBSERVACIONES";
+        public const string EmpPlanAprobado      = "EMP_PLAN_APROBADO";
+        public const string EmpPlanRechazado     = "EMP_PLAN_RECHAZADO";
     }
 }

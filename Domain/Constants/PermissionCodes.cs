@@ -129,6 +129,19 @@ namespace Domain.Constants
             public const string N3CTSGR = "N3CTSGR";
         }
 
+        // ---------- Emprendimiento ----------
+        public static class Emprendimiento
+        {
+            public const string N1EM    = "N1EM";
+            public const string N2EMC   = "N2EMC";
+            public const string N2EMR   = "N2EMR";
+            public const string N2EMSG  = "N2EMSG";
+            public const string N3EMSGG = "N3EMSGG";
+            public const string N3EMSGR = "N3EMSGR";
+            public const string N3EMSGA = "N3EMSGA";
+            public const string N3EMSGC = "N3EMSGC";
+        }
+
         // ---------- Seminario ----------
         public static class Seminario
         {

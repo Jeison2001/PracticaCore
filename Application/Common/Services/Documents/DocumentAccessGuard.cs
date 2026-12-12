@@ -59,6 +59,9 @@ namespace Application.Common.Services.Documents
         private static readonly HashSet<string> SaberProPermissions =
             new(ModalityPermissionCatalog.SaberProManagementAndReview, StringComparer.Ordinal);
 
+        private static readonly HashSet<string> EntrepreneurshipPermissions =
+            new(ModalityPermissionCatalog.EntrepreneurshipManagementAndReview, StringComparer.Ordinal);
+
         private readonly IUnitOfWork _unitOfWork;
 
         public DocumentAccessGuard(IUnitOfWork unitOfWork)
@@ -321,6 +324,7 @@ namespace Application.Common.Services.Documents
                 ModalityCodes.PublicacionArticulo => PublicacionArticuloPermissions,
                 ModalityCodes.GradoPromedio => GradoPromedioPermissions,
                 ModalityCodes.SaberPro => SaberProPermissions,
+                ModalityCodes.Emprendimiento => EntrepreneurshipPermissions,
                 _ => EmptyPermissions,
             };
         }

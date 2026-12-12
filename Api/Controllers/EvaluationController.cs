@@ -51,6 +51,20 @@ namespace Api.Controllers
         }
 
         /// <summary>
+        /// Registra una observación de acompañamiento docente (DIRECTOR/CO_DIRECTOR/ASESOR)
+        /// sobre Proposal, PreliminaryProject, ProjectFinal o Entrepreneurship.
+        /// No modifica IdStateStage: es seguimiento, no dictamen.
+        /// </summary>
+        [HttpPost("observations")]
+        public async Task<IActionResult> CreateObservation(
+            [FromBody] CreateEvaluationObservationDto dto)
+        {
+            var command = new CreateEvaluationObservationCommand(dto, User.GetCurrentUserInfo());
+            var result = await _mediator.Send(command);
+            return Ok(new ApiResponse<ObservationHistoryItemDto> { Success = true, Data = result });
+        }
+
+        /// <summary>
         /// Permite al propio autor editar el texto de su observación mientras la etapa o modalidad siga abierta.
         /// </summary>
         [HttpPatch("{id}/observations")]

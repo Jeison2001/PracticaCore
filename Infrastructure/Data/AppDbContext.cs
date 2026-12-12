@@ -47,6 +47,7 @@ namespace Infrastructure.Data
          public DbSet<CoTerminal> CoTerminals => Set<CoTerminal>();
          public DbSet<Seminar> Seminars => Set<Seminar>();
          public DbSet<ScientificArticle> ScientificArticles => Set<ScientificArticle>();
+         public DbSet<Entrepreneurship> Entrepreneurships => Set<Entrepreneurship>();
          public DbSet<AcademicAverage> AcademicAverages => Set<AcademicAverage>();
          public DbSet<SaberPro> SaberPros => Set<SaberPro>();
          public DbSet<StageModality> StageModalities => Set<StageModality>();

@@ -76,7 +76,8 @@ namespace Application.Shared.Commands.TeachingAssignments.Handlers
             var hasOfficialPermission =
                 perms.Contains(PermissionCodes.ProyectoGrado.N4PGPPA) ||
                 perms.Contains(PermissionCodes.ProyectoGrado.N4PGPAA) ||
-                perms.Contains(PermissionCodes.PracticaAcademica.N4PAF0PA);
+                perms.Contains(PermissionCodes.PracticaAcademica.N4PAF0PA) ||
+                perms.Contains(PermissionCodes.Emprendimiento.N3EMSGA);
 
             if (dto.IsConfirmed && !hasOfficialPermission)
             {

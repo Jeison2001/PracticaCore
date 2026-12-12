@@ -67,7 +67,6 @@ namespace Application.Features.AcademicPractices.EventHandlers
                 Id = notification.InscriptionModalityId,
                 IdStateStage = targetStateStage.Id,
                 Title = "",
-                IsEmprendimiento = false,
                 IdUserCreatedAt = auditUserId,
                 OperationRegister = "Creada automáticamente al aprobar inscripción",
                 StatusRegister = true,

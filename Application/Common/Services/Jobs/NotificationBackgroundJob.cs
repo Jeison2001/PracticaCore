@@ -330,6 +330,86 @@ namespace Application.Common.Services.Jobs
             catch (Exception ex) { _logger.LogError(ex, "Error processing ScientificArticle change job"); throw; }
         }
 
+        public async Task HandleEntrepreneurshipChangeAsync(int entityId, int oldStateId)
+        {
+            try
+            {
+                var repository = _serviceProvider.GetService<IRepository<Entrepreneurship, int>>();
+                if (repository == null) return;
+                var entity = await repository.GetByIdAsync(entityId);
+                if (entity == null) return;
+                var oldEntity = new Entrepreneurship { Id = entityId, IdStateStage = oldStateId };
+                await _dispatcher.DispatchEntityChangeAsync<Entrepreneurship, int>(oldEntity, entity);
+            }
+            catch (Exception ex) { _logger.LogError(ex, "Error processing Entrepreneurship change job"); throw; }
+        }
+
+        /// <summary>
+        /// Notifica a los estudiantes de la inscripción una nueva observación de
+        /// acompañamiento docente (ADVISOR_OBSERVATION_ADDED). No cambia estado.
+        /// </summary>
+        public async Task HandleAdvisorObservationAddedAsync(int evaluationId)
+        {
+            try
+            {
+                using var scope = _serviceProvider.CreateScope();
+                var scopedProvider = scope.ServiceProvider;
+
+                var evalRepo = scopedProvider.GetRequiredService<IRepository<Evaluation, int>>();
+                var evaluation = await evalRepo.GetByIdAsync(evaluationId);
+                if (evaluation == null) return;
+
+                var inscriptionRepo = scopedProvider.GetRequiredService<IRepository<InscriptionModality, int>>();
+                var inscription = await inscriptionRepo.GetByIdAsync(evaluation.EntityId);
+                if (inscription == null) return;
+
+                var studentData = scopedProvider.GetRequiredService<IStudentDataService>();
+                var (studentNames, studentEmails, _) =
+                    await studentData.GetStudentDataByInscriptionAsync(inscription.Id);
+
+                var modalityRepo = scopedProvider.GetRequiredService<IRepository<Modality, int>>();
+                var modality = await modalityRepo.GetByIdAsync(inscription.IdModality);
+
+                var phaseLabel = await ResolvePhaseLabelAsync(scopedProvider, evaluation.EntityType, evaluation.EntityId);
+
+                var queue = scopedProvider.GetRequiredService<IEmailNotificationQueueService>();
+                queue.EnqueueEventNotification("ADVISOR_OBSERVATION_ADDED", new Dictionary<string, object>
+                {
+                    ["InscriptionModalityId"] = inscription.Id,
+                    ["StudentNames"] = studentNames,
+                    ["StudentEmails"] = studentEmails,
+                    ["ModalityName"] = modality?.Name ?? "Modalidad",
+                    ["Phase"] = phaseLabel,
+                    ["SubmissionDate"] = evaluation.CreatedAt,
+                    ["EvaluationResult"] = evaluation.Result ?? string.Empty,
+                    ["Observations"] = evaluation.Observations ?? string.Empty,
+                    ["TopAccentColor"] = "#0E7490"
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error processing advisor observation job for evaluation {Id}", evaluationId);
+                throw;
+            }
+        }
+
+        private static async Task<string> ResolvePhaseLabelAsync(
+            IServiceProvider provider, string entityType, int entityId)
+        {
+            var stateStageId = entityType switch
+            {
+                nameof(Proposal) => (await provider.GetRequiredService<IRepository<Proposal, int>>().GetByIdAsync(entityId))?.IdStateStage ?? 0,
+                nameof(PreliminaryProject) => (await provider.GetRequiredService<IRepository<PreliminaryProject, int>>().GetByIdAsync(entityId))?.IdStateStage ?? 0,
+                nameof(ProjectFinal) => (await provider.GetRequiredService<IRepository<ProjectFinal, int>>().GetByIdAsync(entityId))?.IdStateStage ?? 0,
+                nameof(Entrepreneurship) => (await provider.GetRequiredService<IRepository<Entrepreneurship, int>>().GetByIdAsync(entityId))?.IdStateStage ?? 0,
+                _ => 0
+            };
+
+            if (stateStageId <= 0) return entityType;
+            var state = await provider.GetRequiredService<IRepository<StateStage, int>>().GetByIdAsync(stateStageId);
+            return state?.Name ?? entityType;
+        }
+
         public async Task HandleAcademicAverageChangeAsync(int entityId, int oldStateId)
         {
             try

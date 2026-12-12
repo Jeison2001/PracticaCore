@@ -1523,15 +1523,18 @@ namespace Tests.Integration.Authorization
                 res.StatusCode.Should().Be(HttpStatusCode.Forbidden);
             }
 
-            // Salto directo desde AP_RADICADO_PEND_ASIG_EVAL a AP_APROBADO en InscriptionB (por docente confirmado 203) -> 400 BadRequest
+            // Salto directo desde AP_RADICADO_PEND_ASIG_EVAL a AP_APROBADO en InscriptionB (por docente confirmado 203,
+            // cargo DIRECTOR) -> 403 Forbidden: el hardening exige cargo JURADO_EVALUADOR para mutar IdStateStage
+            // sin permiso de gestión del comité.
             using (var invalidJumpReq = CreateRequest(HttpMethod.Patch, $"/api/PreliminaryProject/{scenario.InscriptionBId}", Teacher203Id, PermissionCodes.ProyectoGrado.N4PGPAR))
             {
                 invalidJumpReq.Content = JsonContent.Create(new PreliminaryProjectPatchDto { IdStateStage = apAprobadoId });
                 var res = await client.SendAsync(invalidJumpReq);
-                res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+                res.StatusCode.Should().Be(HttpStatusCode.Forbidden);
             }
 
-            // Con solo 0/1 jurado evaluador confirmado, emitir dictamen de anteproyecto debe fallar con 400 BadRequest.
+            // Docente confirmado 201 con cargo DIRECTOR (sin permiso de gestión): el hardening exige
+            // JURADO_EVALUADOR para mutar IdStateStage -> 403 Forbidden antes de la validación de jurados.
             using (var insufficientJurorsReq = CreateRequest(HttpMethod.Patch, $"/api/PreliminaryProject/{scenario.InscriptionAId}", Teacher201Id, PermissionCodes.ProyectoGrado.N4PGPAR))
             {
                 insufficientJurorsReq.Content = JsonContent.Create(new PreliminaryProjectPatchDto
@@ -1540,7 +1543,7 @@ namespace Tests.Integration.Authorization
                     Observations = "Intento con menos de 2 jurados"
                 });
                 var insufficientRes = await client.SendAsync(insufficientJurorsReq);
-                insufficientRes.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+                insufficientRes.StatusCode.Should().Be(HttpStatusCode.Forbidden);
             }
 
             using (var addJurorsScope = factory.Services.CreateScope())

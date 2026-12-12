@@ -28,7 +28,8 @@ namespace Infrastructure.Repositories
             nameof(Seminar),
             nameof(ScientificArticle),
             nameof(AcademicAverage),
-            nameof(SaberPro)
+            nameof(SaberPro),
+            nameof(Entrepreneurship)
         ];
 
         private readonly AppDbContext _context;
@@ -114,6 +115,8 @@ namespace Infrastructure.Repositories
                             ? (i.AcademicAverage != null && i.AcademicAverage.StateStage != null ? i.AcademicAverage.StateStage.Code : "")
                         : i.Modality != null && i.Modality.Code == ModalityCodes.SaberPro
                             ? (i.SaberPro != null && i.SaberPro.StateStage != null ? i.SaberPro.StateStage.Code : "")
+                        : i.Modality != null && i.Modality.Code == ModalityCodes.Emprendimiento
+                            ? (i.Entrepreneurship != null && i.Entrepreneurship.StateStage != null ? i.Entrepreneurship.StateStage.Code : "")
                         : "",
 
                     EffectiveStateStageName =
@@ -139,6 +142,8 @@ namespace Infrastructure.Repositories
                             ? (i.AcademicAverage != null && i.AcademicAverage.StateStage != null ? i.AcademicAverage.StateStage.Name : "")
                         : i.Modality != null && i.Modality.Code == ModalityCodes.SaberPro
                             ? (i.SaberPro != null && i.SaberPro.StateStage != null ? i.SaberPro.StateStage.Name : "")
+                        : i.Modality != null && i.Modality.Code == ModalityCodes.Emprendimiento
+                            ? (i.Entrepreneurship != null && i.Entrepreneurship.StateStage != null ? i.Entrepreneurship.StateStage.Name : "")
                         : "",
 
                     EffectiveIsFinalOverall =
@@ -164,6 +169,8 @@ namespace Infrastructure.Repositories
                             ? (i.AcademicAverage != null && i.AcademicAverage.StateStage != null && i.AcademicAverage.StateStage.IsFinalStateForModalityOverall)
                         : i.Modality != null && i.Modality.Code == ModalityCodes.SaberPro
                             ? (i.SaberPro != null && i.SaberPro.StateStage != null && i.SaberPro.StateStage.IsFinalStateForModalityOverall)
+                        : i.Modality != null && i.Modality.Code == ModalityCodes.Emprendimiento
+                            ? (i.Entrepreneurship != null && i.Entrepreneurship.StateStage != null && i.Entrepreneurship.StateStage.IsFinalStateForModalityOverall)
                         : false,
 
                     EffectiveIsRejectionState =

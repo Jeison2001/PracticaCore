@@ -21,6 +21,8 @@ namespace Application.Common.Services.Jobs
         Task HandleSeminarChangeAsync(int entityId, int oldStateId);
         Task HandleSaberProChangeAsync(int entityId, int oldStateId);
         Task HandleScientificArticleChangeAsync(int entityId, int oldStateId);
+        Task HandleEntrepreneurshipChangeAsync(int entityId, int oldStateId);
+        Task HandleAdvisorObservationAddedAsync(int evaluationId);
         Task HandleAcademicAverageChangeAsync(int entityId, int oldStateId);
         Task HandleUserCreationAsync(int userId);
     }

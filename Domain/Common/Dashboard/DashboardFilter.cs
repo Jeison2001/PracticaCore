@@ -94,8 +94,6 @@ namespace Domain.Common.Dashboard
         // --- Booleanos (tri-state: null = sin filtro) ---
         /// <summary>GRADO_PROMEDIO.HasFailedSubjects.</summary>
         public bool? HasFailedSubjects { get; set; }
-        /// <summary>PRACTICA_ACADEMICA.IsEmprendimiento.</summary>
-        public bool? IsEmprendimiento { get; set; }
 
         // --- Discretos ---
         /// <summary>SABER_PRO.ResultQuintile (p.ej. Q3, Q4, Q5).</summary>

@@ -24,6 +24,7 @@ namespace Tests.UnitTests.Api.Authorization
             "CoTerminal",
             "Seminar",
             "ScientificArticle",
+            "Entrepreneurship",
             "AcademicAverage",
             "SaberPro"
         ];
@@ -164,7 +165,7 @@ namespace Tests.UnitTests.Api.Authorization
         {
             var historyMap = ModalityPermissionCatalog.ObservationHistoryManagementByEntityType;
 
-            historyMap.Keys.Should().HaveCount(11);
+            historyMap.Keys.Should().HaveCount(12);
             historyMap.Keys.Should().BeEquivalentTo(ExpectedObservationHistoryEntities);
 
             foreach (var (entityType, permissions) in historyMap)
@@ -350,6 +351,7 @@ namespace Tests.UnitTests.Api.Authorization
                 $"{nameof(DocumentController)}.{nameof(DocumentController.UpdateStatus)}",
                 $"{nameof(EvaluationController)}.{nameof(EvaluationController.GetObservationHistory)}",
                 $"{nameof(EvaluationController)}.{nameof(EvaluationController.UpdateObservation)}",
+                $"{nameof(EvaluationController)}.{nameof(EvaluationController.CreateObservation)}",
                 $"{nameof(ServicesController)}.{nameof(ServicesController.GenerateId)}",
                 $"{nameof(RoleController)}.{nameof(RoleController.GetAll)}",
                 $"{nameof(RoleController)}.{nameof(RoleController.GetById)}",

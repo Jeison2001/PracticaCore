@@ -17,5 +17,14 @@ namespace Application.Shared.DTOs.Evaluations
         public DateTimeOffset CreatedAt { get; set; }
         public DateTimeOffset? UpdatedAt { get; set; }
         public bool IsEdited => UpdatedAt.HasValue && UpdatedAt.Value > CreatedAt;
+
+        /// <summary>Cargo docente del evaluador (DIRECTOR/CO_DIRECTOR/ASESOR) para observaciones de acompañamiento.</summary>
+        public string? EvaluatorCargoCode { get; set; }
+
+        /// <summary>Nombre del cargo docente resuelto del catálogo TypeTeachingAssignment.</summary>
+        public string? EvaluatorCargoName { get; set; }
+
+        /// <summary>Indica si es una observación de acompañamiento (no muta estado) frente a un dictamen oficial.</summary>
+        public bool IsAccompanimentObservation { get; set; }
     }
 }

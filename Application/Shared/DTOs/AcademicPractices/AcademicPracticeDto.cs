@@ -8,7 +8,6 @@ namespace Application.Shared.DTOs.AcademicPractices
         public string? InstitutionContact { get; set; }
         public DateTimeOffset? PracticeStartDate { get; set; }
         public DateTimeOffset? PracticeEndDate { get; set; }
-        public bool IsEmprendimiento { get; set; } = false;
         public string? Observations { get; set; }
         
         // Fechas especificas por fase

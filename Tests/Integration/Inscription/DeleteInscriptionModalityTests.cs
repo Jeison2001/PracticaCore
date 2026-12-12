@@ -509,7 +509,6 @@ namespace Tests.Integration.Inscription
                     Id = paInscriptionId,
                     IdStateStage = seed.PaInitialStateStageId,
                     Title = "",
-                    IsEmprendimiento = false,
                     StatusRegister = true
                 });
                 ctx.Set<SaberPro>().Add(new SaberPro

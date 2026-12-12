@@ -78,19 +78,69 @@ namespace Application.Features.Evaluations.Queries.Handlers
             var types = (await typeRepo.GetAllAsync(t => typeIds.Contains(t.Id)))
                 .ToDictionary(t => t.Id, t => (Code: t.Code, Name: t.Name));
 
-            return evaluations.Select(e => new ObservationHistoryItemDto
+            // Resolución en lote del cargo docente para observaciones de acompañamiento (anti N+1)
+            var accompanimentTypeCode = EvaluationTypeCodes.AccompanimentObservation;
+            var accompanimentEvaluations = evaluations
+                .Where(e => types.TryGetValue(e.IdEvaluationType, out var t) &&
+                            string.Equals(t.Code, accompanimentTypeCode, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            var cargoByEvaluator = new Dictionary<int, (string Code, string Name)>();
+            if (accompanimentEvaluations.Count > 0)
             {
-                Id = e.Id,
-                EntityId = e.EntityId,
-                IdEvaluator = e.IdEvaluator,
-                EvaluatorName = users.TryGetValue(e.IdEvaluator, out var name) ? name : null,
-                IdEvaluationType = e.IdEvaluationType,
-                EvaluationTypeCode = types.TryGetValue(e.IdEvaluationType, out var tinfo) ? tinfo.Code : null,
-                EvaluationTypeName = types.TryGetValue(e.IdEvaluationType, out var tinfoName) ? tinfoName.Name : null,
-                Result = e.Result,
-                Observations = e.Observations,
-                CreatedAt = e.CreatedAt,
-                UpdatedAt = e.UpdatedAt
+                var evaluatorIds = accompanimentEvaluations.Select(e => e.IdEvaluator).Distinct().ToList();
+                var inscriptionId = accompanimentEvaluations.First().EntityId;
+
+                var taRepo = _unitOfWork.GetRepository<TeachingAssignment, int>();
+                var assignments = (await taRepo.GetAllAsync(
+                    ta => ta.IdInscriptionModality == inscriptionId &&
+                          ta.StatusRegister &&
+                          ta.RevocationDate == null &&
+                          ta.IsConfirmed &&
+                          evaluatorIds.Contains(ta.IdTeacher)))
+                    .GroupBy(ta => ta.IdTeacher)
+                    .ToDictionary(g => g.Key, g => g.First().IdTypeTeachingAssignment);
+
+                if (assignments.Count > 0)
+                {
+                    var cargoTypeRepo = _unitOfWork.GetRepository<TypeTeachingAssignment, int>();
+                    var cargoTypeIds = assignments.Values.Distinct().ToList();
+                    var cargoTypes = (await cargoTypeRepo.GetAllAsync(t => cargoTypeIds.Contains(t.Id)))
+                        .ToDictionary(t => t.Id, t => (t.Code, t.Name));
+
+                    foreach (var (evaluatorId, typeId) in assignments)
+                    {
+                        if (cargoTypes.TryGetValue(typeId, out var cargo) &&
+                            cargo.Code is "DIRECTOR" or "CO_DIRECTOR" or "ASESOR")
+                        {
+                            cargoByEvaluator[evaluatorId] = (cargo.Code, cargo.Name);
+                        }
+                    }
+                }
+            }
+
+            return evaluations.Select(e =>
+            {
+                var isAccompaniment = types.TryGetValue(e.IdEvaluationType, out var tinfo) &&
+                                      string.Equals(tinfo.Code, accompanimentTypeCode, StringComparison.OrdinalIgnoreCase);
+                cargoByEvaluator.TryGetValue(e.IdEvaluator, out var cargo);
+                return new ObservationHistoryItemDto
+                {
+                    Id = e.Id,
+                    EntityId = e.EntityId,
+                    IdEvaluator = e.IdEvaluator,
+                    EvaluatorName = users.TryGetValue(e.IdEvaluator, out var name) ? name : null,
+                    IdEvaluationType = e.IdEvaluationType,
+                    EvaluationTypeCode = types.TryGetValue(e.IdEvaluationType, out var tinfo2) ? tinfo2.Code : null,
+                    EvaluationTypeName = types.TryGetValue(e.IdEvaluationType, out var tinfoName) ? tinfoName.Name : null,
+                    Result = e.Result,
+                    Observations = e.Observations,
+                    CreatedAt = e.CreatedAt,
+                    UpdatedAt = e.UpdatedAt,
+                    EvaluatorCargoCode = isAccompaniment ? cargo.Code : null,
+                    EvaluatorCargoName = isAccompaniment ? cargo.Name : null,
+                    IsAccompanimentObservation = isAccompaniment
+                };
             }).ToList();
         }
 

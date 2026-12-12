@@ -16,5 +16,9 @@ namespace Domain.Constants
         public const string PgFaseProyectoInforme = "PG_FASE_PROYECTO_INFORME";
         public const string PgFaseProyecto        = "PG_FASE_PROYECTO";
         public const string PgFaseSustentacion    = "PG_FASE_SUSTENTACION";
+
+        // Emprendimiento
+        public const string EmpFasePropuesta   = "EMP_FASE_PROPUESTA";
+        public const string EmpFasePlanNegocio = "EMP_FASE_PLAN_NEGOCIO";
     }
 }

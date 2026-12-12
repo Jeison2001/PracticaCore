@@ -22,7 +22,6 @@ namespace Domain.Entities
         public string? InstitutionContact { get; set; }
         public DateTimeOffset? PracticeStartDate { get; set; }
         public DateTimeOffset? PracticeEndDate { get; set; }
-        public bool IsEmprendimiento { get; set; } = false;
         public string? Observations { get; set; }
         
         // Fechas específicas por fase

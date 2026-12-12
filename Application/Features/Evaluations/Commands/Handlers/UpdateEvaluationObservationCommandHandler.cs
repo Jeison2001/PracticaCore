@@ -235,6 +235,11 @@ namespace Application.Features.Evaluations.Commands.Handlers
                         entityId, e => e.IdStateStage, e => e.Id,
                         (e, obs) => e.Observations = obs, e => e.Observations);
 
+                case nameof(Entrepreneurship):
+                    return await PrepareStandardStageEntityAsync<Entrepreneurship>(
+                        entityId, e => e.IdStateStage, e => e.Id,
+                        (e, obs) => e.Observations = obs, e => e.Observations);
+
                 default:
                     throw new InvalidOperationException($"El tipo de entidad '{entityType}' no soporta edición de observaciones.");
             }
@@ -383,6 +388,7 @@ namespace Application.Features.Evaluations.Commands.Handlers
                 [nameof(CoTerminal)] = ModalityPermissionCatalog.CoTerminalManagementAndReview,
                 [nameof(Seminar)] = ModalityPermissionCatalog.SeminarioManagementAndReview,
                 [nameof(ScientificArticle)] = ModalityPermissionCatalog.PublicacionArticuloManagementAndReview,
+                [nameof(Entrepreneurship)] = ModalityPermissionCatalog.EntrepreneurshipManagementAndReview,
                 [nameof(AcademicAverage)] = ModalityPermissionCatalog.GradoPromedioManagementAndReview,
                 [nameof(SaberPro)] = ModalityPermissionCatalog.SaberProManagementAndReview,
             };
@@ -399,6 +405,7 @@ namespace Application.Features.Evaluations.Commands.Handlers
                     PermissionCodes.PracticaAcademica.N4PAF1PR,
                     PermissionCodes.PracticaAcademica.N4PAF2PR
                 ],
+                [nameof(Entrepreneurship)] = [PermissionCodes.Emprendimiento.N3EMSGC],
             };
     }
 }

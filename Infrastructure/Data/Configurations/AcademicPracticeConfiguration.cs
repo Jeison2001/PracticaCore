@@ -45,9 +45,6 @@ namespace Infrastructure.Data.Configurations
                 .IsRequired(false);
 
             // Emprendimiento flag
-            builder.Property(e => e.IsEmprendimiento)
-                .HasColumnName("IsEmprendimiento")
-                .HasDefaultValue(false);
 
             // General observations
             builder.Property(e => e.Observations)

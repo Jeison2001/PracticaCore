@@ -93,6 +93,20 @@ namespace Domain.Enums
         ART_PUB_RADICADO,
         ART_PUB_OBSERVACIONES,
         ART_PUB_APROBADO,
-        ART_PUB_RECHAZADO
+        ART_PUB_RECHAZADO,
+
+        // Emprendimiento - Fase 1 (EMP_PROP)
+        EMP_PROP_PENDIENTE,
+        EMP_PROP_RADICADO,
+        EMP_PROP_OBSERVACIONES,
+        EMP_PROP_APROBADO,
+        EMP_PROP_RECHAZADO,
+
+        // Emprendimiento - Fase 2 (EMP_PLAN)
+        EMP_PLAN_PENDIENTE,
+        EMP_PLAN_RADICADO,
+        EMP_PLAN_OBSERVACIONES,
+        EMP_PLAN_APROBADO,
+        EMP_PLAN_RECHAZADO
     }
 }

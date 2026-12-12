@@ -445,7 +445,7 @@ namespace Tests.UnitTests.Infrastructure.Repositories
                 {
                     Id = id, IdStateStage = 10, Title = $"Práctica {idx}",
                     InstitutionName = idx < 3 ? "Drummond Ltd" : "Ecopetrol",
-                    PracticeHours = hours[idx], IsEmprendimiento = idx == 3, StatusRegister = true
+                    PracticeHours = hours[idx], StatusRegister = true
                 });
             }
 
@@ -669,7 +669,7 @@ namespace Tests.UnitTests.Infrastructure.Repositories
             ctx.Set<AcademicPractice>().Add(new AcademicPractice
             {
                 Id = 72, IdStateStage = 11, Title = "Automatización ERP", InstitutionName = "Bancolombia",
-                PracticeHours = 720, IsEmprendimiento = false, StatusRegister = true
+                PracticeHours = 720, StatusRegister = true
             });
             ctx.Set<UserInscriptionModality>().Add(new UserInscriptionModality { Id = 12, IdInscriptionModality = 72, IdUser = 2, IsConfirmed = true, StatusRegister = true });
 
@@ -716,7 +716,7 @@ namespace Tests.UnitTests.Infrastructure.Repositories
 
             var paRow = allExport.Single(r => r.InscriptionId == 72);
             paRow.PhaseState.Should().Be("Informe Final PA en Revisión");
-            paRow.ModalityDetail.Should().Contain("Práctica").And.Contain("Bancolombia").And.Contain("720 h");
+            paRow.ModalityDetail.Should().Contain("Bancolombia").And.Contain("720 h");
         }
 
         [Fact]

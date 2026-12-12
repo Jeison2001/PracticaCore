@@ -41,6 +41,7 @@ namespace Domain.Entities
         public virtual CoTerminal? CoTerminal { get; set; }
         public virtual Seminar? Seminar { get; set; }
         public virtual ScientificArticle? ScientificArticle { get; set; }
+        public virtual Entrepreneurship? Entrepreneurship { get; set; }
         public virtual AcademicAverage? AcademicAverage { get; set; }
         public virtual SaberPro? SaberPro { get; set; }
         public virtual ICollection<TeachingAssignment> TeachingAssignments { get; set; } = new List<TeachingAssignment>();

@@ -152,7 +152,6 @@ namespace Application.Shared.Commands.AcademicPractices.Handlers
             if (dto.PracticeHours.HasValue)
                 academicPractice.PracticeHours = dto.PracticeHours;
                 
-            academicPractice.IsEmprendimiento = dto.IsEmprendimiento;
                 
             if (!string.IsNullOrEmpty(dto.Observations))
                 academicPractice.Observations = dto.Observations;

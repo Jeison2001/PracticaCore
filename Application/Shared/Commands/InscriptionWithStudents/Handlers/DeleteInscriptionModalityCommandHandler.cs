@@ -220,6 +220,9 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
                 case SaberPro sp:
                     await SoftDeleteEntityAsync(sp, now, auditUserId);
                     break;
+                case Entrepreneurship en:
+                    await SoftDeleteEntityAsync(en, now, auditUserId);
+                    break;
             }
         }
 

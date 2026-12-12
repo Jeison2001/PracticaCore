@@ -171,6 +171,25 @@ namespace Domain.Constants
             PermissionCodes.PublicacionArticulo.N3PCSGR,
         ];
 
+        // Emprendimiento (misma estructura que PublicacionArticulo)
+        public static readonly string[] EntrepreneurshipManagementAndReview =
+        [
+            PermissionCodes.Emprendimiento.N3EMSGG,
+            PermissionCodes.Emprendimiento.N3EMSGR,
+        ];
+
+        // Emprendimiento: repositorio del Comité (gestión/revisión)
+        public static readonly string[] EmprendimientoAssignment =
+        [
+            PermissionCodes.Emprendimiento.N3EMSGA,
+        ];
+
+        // Asesor Temático: consulta de proyectos asignados
+        public static readonly string[] EmprendimientoTeacherConsult =
+        [
+            PermissionCodes.Emprendimiento.N3EMSGC,
+        ];
+
         public static readonly string[] GradoPromedioManagementAndReview =
         [
             PermissionCodes.GradoPromedio.N3GPSGG,
@@ -192,6 +211,7 @@ namespace Domain.Constants
                     [ModalityCodes.CoTerminal] = new HashSet<string>(CoTerminalManagementAndReview, StringComparer.OrdinalIgnoreCase),
                     [ModalityCodes.SeminarioAct] = new HashSet<string>(SeminarioManagementAndReview, StringComparer.OrdinalIgnoreCase),
                     [ModalityCodes.PublicacionArticulo] = new HashSet<string>(PublicacionArticuloManagementAndReview, StringComparer.OrdinalIgnoreCase),
+                    [ModalityCodes.Emprendimiento] = new HashSet<string>(EntrepreneurshipManagementAndReview, StringComparer.OrdinalIgnoreCase),
                     [ModalityCodes.GradoPromedio] = new HashSet<string>(GradoPromedioManagementAndReview, StringComparer.OrdinalIgnoreCase),
                     [ModalityCodes.SaberPro] = new HashSet<string>(SaberProManagementAndReview, StringComparer.OrdinalIgnoreCase),
                 });
@@ -214,6 +234,7 @@ namespace Domain.Constants
                     ["CoTerminal"] = new HashSet<string>([PermissionCodes.CoTerminal.N3CTSGG], StringComparer.OrdinalIgnoreCase),
                     ["Seminar"] = new HashSet<string>([PermissionCodes.Seminario.N3SASGG], StringComparer.OrdinalIgnoreCase),
                     ["ScientificArticle"] = new HashSet<string>([PermissionCodes.PublicacionArticulo.N3PCSGG], StringComparer.OrdinalIgnoreCase),
+                    ["Entrepreneurship"] = new HashSet<string>([PermissionCodes.Emprendimiento.N3EMSGG], StringComparer.OrdinalIgnoreCase),
                     ["AcademicAverage"] = new HashSet<string>([PermissionCodes.GradoPromedio.N3GPSGG], StringComparer.OrdinalIgnoreCase),
                     ["SaberPro"] = new HashSet<string>([PermissionCodes.SaberPro.N3SPSGG], StringComparer.OrdinalIgnoreCase),
                 });

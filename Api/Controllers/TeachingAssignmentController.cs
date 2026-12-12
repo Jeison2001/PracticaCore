@@ -140,7 +140,8 @@ namespace Api.Controllers
             PermissionCodes.ProyectoGrado.N4PGPPA,
             PermissionCodes.ProyectoGrado.N4PGPAA,
             PermissionCodes.PracticaAcademica.N4PAF0PA,
-            PermissionCodes.ProyectoGrado.N3PGRP)]
+            PermissionCodes.ProyectoGrado.N3PGRP,
+            PermissionCodes.Emprendimiento.N3EMSGA)]
         [HttpPost]
         public override async Task<IActionResult> Create([FromBody] TeachingAssignmentDto dto)
         {
@@ -152,7 +153,8 @@ namespace Api.Controllers
             var canAssignOfficially =
                 permissions.Contains(PermissionCodes.ProyectoGrado.N4PGPPA) ||
                 permissions.Contains(PermissionCodes.ProyectoGrado.N4PGPAA) ||
-                permissions.Contains(PermissionCodes.PracticaAcademica.N4PAF0PA);
+                permissions.Contains(PermissionCodes.PracticaAcademica.N4PAF0PA) ||
+                permissions.Contains(PermissionCodes.Emprendimiento.N3EMSGA);
 
             if (!canAssignOfficially)
                 effectiveDto = dto with { IsConfirmed = false };

@@ -8,7 +8,6 @@ namespace Application.Shared.DTOs.AcademicPractices
         public DateTimeOffset? PracticeStartDate { get; set; }
         public DateTimeOffset? PracticeEndDate { get; set; }
         public int? PracticeHours { get; set; }
-        public bool IsEmprendimiento { get; set; }
         public string? Observations { get; set; }
         /// <summary>
         /// Estado de la etapa al que se desea mover tras radicar documentos iniciales (ej: PA_PEND_APROBACION_DOCUMENTOS).

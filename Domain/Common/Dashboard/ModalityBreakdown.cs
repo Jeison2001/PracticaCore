@@ -35,7 +35,7 @@ namespace Domain.Common.Dashboard
 
         /// <summary>
         /// Distribución por una dimensión propia de la modalidad (JournalCategory, ResultQuintile,
-        /// HasFailedSubjects, IsEmprendimiento, línea de investigación). Vacío si no aplica.
+        /// HasFailedSubjects, línea de investigación). Vacío si no aplica.
         /// </summary>
         public List<CategoryCount> Distribution { get; set; } = new();
         /// <summary>Etiqueta de la dimensión de <see cref="Distribution"/> (para el título del gráfico).</summary>

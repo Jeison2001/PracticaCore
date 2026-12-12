@@ -3,6 +3,7 @@ using Application.Common.Services.Jobs;
 using Application.Shared.DTOs.PreliminaryProjects;
 using AutoMapper;
 using Domain.Constants;
+using Domain.Exceptions;
 using Domain.Entities;
 using Domain.Interfaces.Repositories;
 using Domain.Interfaces.Services.Jobs;
@@ -59,6 +60,20 @@ namespace Application.Shared.Commands.PreliminaryProjects.Handlers
                 "No está autorizado para modificar un anteproyecto al cual no pertenece.",
                 "El estudiante no tiene permisos para aprobar o rechazar su propio anteproyecto.",
                 cancellationToken);
+
+            // Hardening: sin permiso de gestión del comité, solo un JURADO_EVALUADOR confirmado
+            // puede cambiar el IdStateStage (los cargos de acompañamiento no dictaminan).
+            if (request.Dto.IdStateStage.HasValue && request.Dto.IdStateStage.Value != originalStateId &&
+                request.CurrentUser?.Permissions is { Count: > 0 } permsPre &&
+                !permsPre.Contains(PermissionCodes.ProyectoGrado.N4PGPAG) &&
+                !permsPre.Contains(PermissionCodes.ProyectoGrado.N3PGPA) &&
+                (request.CurrentUser.UserId ?? 0) > 0 &&
+                !await TeachingAssignmentEvaluationHelper.IsConfirmedJuradoEvaluadorAsync(
+                    _unitOfWork, entity.Id, request.CurrentUser.UserId.Value, cancellationToken))
+            {
+                throw new ForbiddenAccessException(
+                    "Solo un Jurado Evaluador con asignación confirmada puede cambiar el estado del anteproyecto.");
+            }
 
             _logger.LogInformation(
                 "Patching PreliminaryProject Id={Id}. Changes: StateStage={State}, ApprovalDate={Date}, Observations={Obs}",

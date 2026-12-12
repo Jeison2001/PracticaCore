@@ -37,11 +37,24 @@ namespace Application.Common.Services
                 return;
 
             var modality = await unitOfWork.GetRepository<Modality, int>().GetByIdAsync(inscription.IdModality);
-            if (modality != null &&
-                string.Equals(modality.Code, ModalityCodes.PracticaAcademica, StringComparison.OrdinalIgnoreCase))
+            if (modality == null)
+                return;
+
+            if (string.Equals(modality.Code, ModalityCodes.PracticaAcademica, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException(
                     "En Práctica Académica no se permite asignar cargos de Director, Co-Director ni Asesor; solo Jurado Evaluador.");
+            }
+
+            if (string.Equals(modality.Code, ModalityCodes.Emprendimiento, StringComparison.OrdinalIgnoreCase))
+            {
+                // En Emprendimiento el único cargo docente es el Asesor Temático designado por el Comité.
+                if (string.Equals(type.Code, "DIRECTOR", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(type.Code, "CO_DIRECTOR", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException(
+                        "En Emprendimiento solo se permite asignar el cargo de Asesor Temático.");
+                }
             }
         }
 
@@ -74,6 +87,34 @@ namespace Application.Common.Services
 
             if (count >= type.MaxAssignments.Value)
                 throw new InvalidOperationException($"El docente ya tiene el máximo permitido ({type.MaxAssignments}) de asignaciones activas para este cargo.");
+        }
+
+        /// <summary>
+        /// Indica si el usuario tiene una asignación activa y confirmada con cargo JURADO_EVALUADOR
+        /// en la inscripción. Refuerzo de autorización para cambios de IdStateStage por docentes.
+        /// </summary>
+        public static async Task<bool> IsConfirmedJuradoEvaluadorAsync(
+            IUnitOfWork unitOfWork,
+            int inscriptionModalityId,
+            int userId,
+            CancellationToken cancellationToken)
+        {
+            var typeRepo = unitOfWork.GetRepository<TypeTeachingAssignment, int>();
+            var juradoTypes = await typeRepo.GetAllAsync(
+                t => t.Code == JuradoEvaluadorCode && t.StatusRegister);
+            var juradoTypeIds = juradoTypes.Select(t => t.Id).ToList();
+            if (juradoTypeIds.Count == 0)
+                return false;
+
+            var taRepo = unitOfWork.GetRepository<TeachingAssignment, int>();
+            return await taRepo.AnyAsync(
+                x => x.IdInscriptionModality == inscriptionModalityId &&
+                     x.IdTeacher == userId &&
+                     juradoTypeIds.Contains(x.IdTypeTeachingAssignment) &&
+                     x.StatusRegister &&
+                     x.RevocationDate == null &&
+                     x.IsConfirmed,
+                cancellationToken);
         }
 
         public static async Task<int> CountConfirmedJuradosAsync(
