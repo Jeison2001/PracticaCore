@@ -107,18 +107,30 @@ namespace Application.Features.Evaluations.Commands.Handlers
             _jobEnqueuer.Enqueue<INotificationBackgroundJob>(
                 x => x.HandleAdvisorObservationAddedAsync(evaluation.Id));
 
+            // El frontend antepone esta respuesta al historial: incluir nombre y cargo
+            // del evaluador para que el badge de acompañamiento se pinte de inmediato.
+            var evaluator = await _unitOfWork.GetRepository<User, int>().GetByIdAsync(evaluation.IdEvaluator);
+            var cargoType = await _unitOfWork.GetRepository<TypeTeachingAssignment, int>().GetFirstOrDefaultAsync(
+                t => t.Code == cargoCode, cancellationToken);
+
             return new ObservationHistoryItemDto
             {
                 Id = evaluation.Id,
                 EntityId = evaluation.EntityId,
                 IdEvaluator = evaluation.IdEvaluator,
+                EvaluatorName = evaluator is null
+                    ? null
+                    : string.Join(" ", new[] { evaluator.FirstName, evaluator.LastName }.Where(s => !string.IsNullOrWhiteSpace(s))),
                 IdEvaluationType = evaluation.IdEvaluationType,
                 EvaluationTypeCode = evalType.Code,
                 EvaluationTypeName = evalType.Name,
                 Result = evaluation.Result,
                 Observations = evaluation.Observations,
                 CreatedAt = evaluation.CreatedAt,
-                UpdatedAt = evaluation.UpdatedAt
+                UpdatedAt = evaluation.UpdatedAt,
+                EvaluatorCargoCode = cargoCode,
+                EvaluatorCargoName = cargoType?.Name,
+                IsAccompanimentObservation = true
             };
         }
 
