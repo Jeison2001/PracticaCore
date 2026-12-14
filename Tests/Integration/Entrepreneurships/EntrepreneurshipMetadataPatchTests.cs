@@ -285,5 +285,144 @@ namespace Tests.Integration.Entrepreneurships
                 cleared.ThematicAdvisorName.Should().BeNull();
             }
         }
+
+        [Fact]
+        public async Task StudentMember_CanSuggestUnconfirmedAsesor_AndCommitteePromotesIt()
+        {
+            var (studentId, inscriptionId, _, _) = await SeedEntrepreneurshipAsync();
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var identificationType = context.Set<IdentificationType>().First();
+                var program = context.Set<AcademicProgram>().First();
+
+                var teacher = new User
+                {
+                    FirstName = "Maria",
+                    LastName = "Temática",
+                    Email = $"asesor_sug_{Guid.NewGuid()}@test.com",
+                    Identification = Guid.NewGuid().ToString().Substring(0, 10),
+                    IdIdentificationType = identificationType.Id,
+                    IdAcademicProgram = program.Id,
+                    StatusRegister = true
+                };
+                context.Set<User>().Add(teacher);
+                var asesorType = new TypeTeachingAssignment
+                {
+                    Name = "Asesor Tematico Sugerido",
+                    Description = "Asesor",
+                    Code = "ASESOR",
+                    StatusRegister = true
+                };
+                context.Set<TypeTeachingAssignment>().Add(asesorType);
+                await context.SaveChangesAsync();
+                context.Set<TeacherEnabledCargo>().Add(new TeacherEnabledCargo
+                {
+                    IdUser = teacher.Id,
+                    IdTypeTeachingAssignment = asesorType.Id,
+                    StatusRegister = true
+                });
+                await context.SaveChangesAsync();
+                var teacherId = teacher.Id;
+                var asesorTypeId = asesorType.Id;
+
+                // El estudiante miembro sugiere al Asesor Temático (sin confirmar).
+                _client.DefaultRequestHeaders.Add("X-Test-UserId", studentId.ToString());
+                _client.DefaultRequestHeaders.Add("X-Test-Permissions", "N2EMR");
+
+                var suggestResponse = await _client.PostAsJsonAsync("/api/TeachingAssignment", new TeachingAssignmentDto
+                {
+                    IdInscriptionModality = inscriptionId,
+                    IdTeacher = teacherId,
+                    IdTypeTeachingAssignment = asesorTypeId,
+                    IsConfirmed = false,
+                    StatusRegister = true
+                });
+                suggestResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+                var suggested = await suggestResponse.Content.ReadFromJsonAsync<ApiResponse<TeachingAssignmentDto>>();
+                suggested!.Data.IsConfirmed.Should().BeFalse();
+
+                // El comité confirma la sugerencia (promoción de la existente).
+                _client.DefaultRequestHeaders.Remove("X-Test-UserId");
+                _client.DefaultRequestHeaders.Remove("X-Test-Permissions");
+
+                var confirmResponse = await _client.PostAsJsonAsync("/api/TeachingAssignment", new TeachingAssignmentDto
+                {
+                    IdInscriptionModality = inscriptionId,
+                    IdTeacher = teacherId,
+                    IdTypeTeachingAssignment = asesorTypeId,
+                    IsConfirmed = true,
+                    StatusRegister = true
+                });
+                confirmResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+            }
+
+            using (var verifyScope = _factory.Services.CreateScope())
+            {
+                var verifyContext = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+                // La sugerencia no fija el respaldo textual; la confirmación sí.
+                var promoted = verifyContext.Set<Entrepreneurship>().Find(inscriptionId)!;
+                promoted.ThematicAdvisorName.Should().Be("Maria Temática");
+
+                var assignment = verifyContext.Set<TeachingAssignment>()
+                    .First(x => x.IdInscriptionModality == inscriptionId && x.IsConfirmed);
+                assignment.IsConfirmed.Should().BeTrue();
+            }
+        }
+
+        [Fact]
+        public async Task StudentNonMember_CannotSuggestAsesor()
+        {
+            var (_, inscriptionId, _, _) = await SeedEntrepreneurshipAsync();
+
+            using var scope = _factory.Services.CreateScope();
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var identificationType = context.Set<IdentificationType>().First();
+            var program = context.Set<AcademicProgram>().First();
+
+            var teacher = new User
+            {
+                FirstName = "Pedro",
+                LastName = "Docente",
+                Email = $"asesor_nm_{Guid.NewGuid()}@test.com",
+                Identification = Guid.NewGuid().ToString().Substring(0, 10),
+                IdIdentificationType = identificationType.Id,
+                IdAcademicProgram = program.Id,
+                StatusRegister = true
+            };
+            context.Set<User>().Add(teacher);
+            var asesorType = new TypeTeachingAssignment
+            {
+                Name = "Asesor Tematico No Miembro",
+                Description = "Asesor",
+                Code = "ASESOR",
+                StatusRegister = true
+            };
+            context.Set<TypeTeachingAssignment>().Add(asesorType);
+            await context.SaveChangesAsync();
+            context.Set<TeacherEnabledCargo>().Add(new TeacherEnabledCargo
+            {
+                IdUser = teacher.Id,
+                IdTypeTeachingAssignment = asesorType.Id,
+                StatusRegister = true
+            });
+            await context.SaveChangesAsync();
+
+            _client.DefaultRequestHeaders.Add("X-Test-UserId", "9999");
+            _client.DefaultRequestHeaders.Add("X-Test-Permissions", "N2EMR");
+
+            var response = await _client.PostAsJsonAsync("/api/TeachingAssignment", new TeachingAssignmentDto
+            {
+                IdInscriptionModality = inscriptionId,
+                IdTeacher = teacher.Id,
+                IdTypeTeachingAssignment = asesorType.Id,
+                IsConfirmed = false,
+                StatusRegister = true
+            });
+
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
     }
 }

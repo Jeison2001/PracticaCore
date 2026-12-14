@@ -141,7 +141,8 @@ namespace Api.Controllers
             PermissionCodes.ProyectoGrado.N4PGPAA,
             PermissionCodes.PracticaAcademica.N4PAF0PA,
             PermissionCodes.ProyectoGrado.N3PGRP,
-            PermissionCodes.Emprendimiento.N3EMSGA)]
+            PermissionCodes.Emprendimiento.N3EMSGA,
+            PermissionCodes.Emprendimiento.N2EMR)]
         [HttpPost]
         public override async Task<IActionResult> Create([FromBody] TeachingAssignmentDto dto)
         {

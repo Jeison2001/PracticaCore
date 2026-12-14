@@ -52,6 +52,7 @@ namespace Api.Controllers
             PermissionCodes.ProyectoGrado.N4PGPAA,
             PermissionCodes.PracticaAcademica.N4PAF0PA,
             PermissionCodes.Emprendimiento.N3EMSGA,
+            PermissionCodes.Emprendimiento.N2EMR,
             PermissionCodes.Configuraciones.N3CFSU)]
         [HttpGet("ByCargo/{idCargo}")]
         public async Task<IActionResult> GetTeachersByCargo(int idCargo)

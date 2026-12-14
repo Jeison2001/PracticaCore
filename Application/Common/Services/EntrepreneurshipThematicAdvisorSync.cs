@@ -36,17 +36,18 @@ namespace Application.Common.Services
                 !string.Equals(modality.Code, ModalityCodes.Emprendimiento, StringComparison.OrdinalIgnoreCase))
                 return;
 
-            var asesorType = await unitOfWork.GetRepository<TypeTeachingAssignment, int>()
-                .GetFirstOrDefaultAsync(
-                    x => x.Code == AsesorCode && x.StatusRegister,
-                    cancellationToken);
-            if (asesorType == null)
+            var asesorTypes = await unitOfWork.GetRepository<TypeTeachingAssignment, int>()
+                .GetAllAsync(x => x.Code == AsesorCode && x.StatusRegister);
+            var asesorTypeIds = (asesorTypes ?? Enumerable.Empty<TypeTeachingAssignment>())
+                .Select(t => t.Id)
+                .ToList();
+            if (asesorTypeIds.Count == 0)
                 return;
 
             var asesorAssignment = await unitOfWork.GetRepository<TeachingAssignment, int>()
                 .GetFirstOrDefaultAsync(
                     x => x.IdInscriptionModality == inscriptionModalityId &&
-                         x.IdTypeTeachingAssignment == asesorType.Id &&
+                         asesorTypeIds.Contains(x.IdTypeTeachingAssignment) &&
                          x.IsConfirmed &&
                          x.StatusRegister,
                     cancellationToken);
