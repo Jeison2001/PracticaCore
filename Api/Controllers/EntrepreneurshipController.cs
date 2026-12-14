@@ -85,7 +85,7 @@ namespace Api.Controllers
             return Ok(new ApiResponse<List<EntrepreneurshipWithDetailsDto>> { Success = true, Data = result });
         }
 
-        [RequirePermission(PermissionCodes.Emprendimiento.N3EMSGR)]
+        [RequirePermission(PermissionCodes.Emprendimiento.N3EMSGR, PermissionCodes.Emprendimiento.N3EMSGC)]
         [HttpGet("ByTeacher/{id}")]
         public async Task<IActionResult> GetByTeacherId(int id, [FromQuery] PaginatedRequest request)
         {
