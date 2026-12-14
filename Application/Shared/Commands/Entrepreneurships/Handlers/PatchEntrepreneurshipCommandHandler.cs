@@ -81,6 +81,52 @@ namespace Application.Shared.Commands.Entrepreneurships.Handlers
                 updatedProperties.Add(x => x.Observations);
             }
 
+            var hasInitiativeMetadata =
+                request.Dto.InitiativeTitle != null ||
+                request.Dto.EconomicSector != null ||
+                request.Dto.MethodologicalAdvisorName != null;
+
+            if (hasInitiativeMetadata)
+            {
+                var currentState = await _unitOfWork.GetRepository<StateStage, int>()
+                    .GetByIdAsync(entity.IdStateStage);
+                if (currentState == null ||
+                    currentState.IsFinalStateForStage ||
+                    currentState.IsFinalStateForModalityOverall ||
+                    currentState.IsRejectionState)
+                {
+                    throw new InvalidOperationException(
+                        "No es posible modificar los metadatos de la iniciativa en una fase cerrada o rechazada.");
+                }
+
+                if (request.Dto.InitiativeTitle != null)
+                {
+                    var value = request.Dto.InitiativeTitle.Trim();
+                    if (value.Length > 500)
+                        throw new InvalidOperationException("El título de la iniciativa no puede exceder 500 caracteres.");
+                    entity.InitiativeTitle = value;
+                    updatedProperties.Add(x => x.InitiativeTitle);
+                }
+
+                if (request.Dto.EconomicSector != null)
+                {
+                    var value = request.Dto.EconomicSector.Trim();
+                    if (value.Length > 200)
+                        throw new InvalidOperationException("El sector económico no puede exceder 200 caracteres.");
+                    entity.EconomicSector = value;
+                    updatedProperties.Add(x => x.EconomicSector);
+                }
+
+                if (request.Dto.MethodologicalAdvisorName != null)
+                {
+                    var value = request.Dto.MethodologicalAdvisorName.Trim();
+                    if (value.Length > 250)
+                        throw new InvalidOperationException("El nombre del asesor metodológico no puede exceder 250 caracteres.");
+                    entity.MethodologicalAdvisorName = value;
+                    updatedProperties.Add(x => x.MethodologicalAdvisorName);
+                }
+            }
+
             await ObservationHistoryHelper.CreateIfChangedAsync(
                 _unitOfWork,
                 entityType: nameof(Entrepreneurship),

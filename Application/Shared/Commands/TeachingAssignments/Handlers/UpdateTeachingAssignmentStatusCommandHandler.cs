@@ -164,6 +164,18 @@ namespace Application.Shared.Commands.TeachingAssignments.Handlers
                     _jobEnqueuer);
             }
 
+            // Respaldo textual del Asesor Temático (EMPRENDIMIENTO): sincronizar tras
+            // reactivar/confirmar o desactivar/revocar una asignación de cargo ASESOR.
+            if (type != null &&
+                string.Equals(type.Code, EntrepreneurshipThematicAdvisorSync.AsesorCode, StringComparison.OrdinalIgnoreCase))
+            {
+                await EntrepreneurshipThematicAdvisorSync.SyncAsync(
+                    _unitOfWork,
+                    entity.IdInscriptionModality,
+                    request.CurrentUser.UserId,
+                    cancellationToken);
+            }
+
             if (request.StatusRegister && !wasConfirmed)
             {
                 if (confirmedByThisUpdate)

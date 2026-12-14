@@ -128,6 +128,7 @@ namespace Application.Shared.Commands.TeachingAssignments.Handlers
                     if (promoted)
                     {
                         await NotifyAndTryAdvancePreliminaryProjectAsync(existing, type, request.CurrentUser.UserId, cancellationToken);
+                        await SyncThematicAdvisorIfNeededAsync(type, dto.IdInscriptionModality, request.CurrentUser.UserId, cancellationToken);
                     }
                 }
 
@@ -252,9 +253,36 @@ namespace Application.Shared.Commands.TeachingAssignments.Handlers
                     type,
                     request.CurrentUser.UserId,
                     cancellationToken);
+
+                await SyncThematicAdvisorIfNeededAsync(
+                    type,
+                    resultEntity.IdInscriptionModality,
+                    request.CurrentUser.UserId,
+                    cancellationToken);
             }
 
             return _mapper.Map<TeachingAssignmentDto>(resultEntity!);
+        }
+
+        /// <summary>
+        /// Respaldo textual del Asesor Temático: al crear/promover una asignación confirmada
+        /// de cargo ASESOR, sincroniza Entrepreneurship.ThematicAdvisorName (solo EMPRENDIMIENTO).
+        /// </summary>
+        private async Task SyncThematicAdvisorIfNeededAsync(
+            TypeTeachingAssignment? type,
+            int inscriptionModalityId,
+            int? actorUserId,
+            CancellationToken cancellationToken)
+        {
+            if (type == null ||
+                !string.Equals(type.Code, EntrepreneurshipThematicAdvisorSync.AsesorCode, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            await EntrepreneurshipThematicAdvisorSync.SyncAsync(
+                _unitOfWork,
+                inscriptionModalityId,
+                actorUserId,
+                cancellationToken);
         }
 
         private async Task<TeachingAssignmentDto> CreateUnconfirmedSuggestionAsync(

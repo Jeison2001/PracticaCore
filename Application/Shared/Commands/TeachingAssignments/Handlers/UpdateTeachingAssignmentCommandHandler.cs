@@ -174,6 +174,18 @@ namespace Application.Shared.Commands.TeachingAssignments.Handlers
                     _jobEnqueuer);
             }
 
+            // Respaldo textual del Asesor Temático (EMPRENDIMIENTO): sincronizar tras
+            // cualquier confirmación, cambio de docente o revocación del cargo ASESOR.
+            if (type != null &&
+                string.Equals(type.Code, EntrepreneurshipThematicAdvisorSync.AsesorCode, StringComparison.OrdinalIgnoreCase))
+            {
+                await EntrepreneurshipThematicAdvisorSync.SyncAsync(
+                    _unitOfWork,
+                    entity.IdInscriptionModality,
+                    request.CurrentUser.UserId,
+                    cancellationToken);
+            }
+
             // Procesar notificaciones en background (solo quien confirmó efectivamente emite creación)
             if (isActivatingFromUnconfirmed)
             {

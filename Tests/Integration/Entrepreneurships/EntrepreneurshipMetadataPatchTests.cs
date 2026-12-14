@@ -1,0 +1,289 @@
+using System.Net;
+using System.Net.Http.Json;
+using Api.Responses;
+using Application.Shared.DTOs;
+using Application.Shared.DTOs.Entrepreneurships;
+using Application.Shared.DTOs.TeachingAssignments;
+using Domain.Entities;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using Infrastructure.Data;
+
+namespace Tests.Integration.Entrepreneurships
+{
+    /// <summary>
+    /// Flujo de metadatos de iniciativa y respaldo textual del Asesor Temático:
+    /// el estudiante miembro puede registrar Título/Sector/Asesor Metodológico
+    /// (sin cambio de estado), nadie puede hacerlo en fase cerrada y el nombre
+    /// del Asesor Temático se sincroniza al confirmar/revocar el cargo ASESOR.
+    /// </summary>
+    public class EntrepreneurshipMetadataPatchTests : IntegrationTestBase
+    {
+        public EntrepreneurshipMetadataPatchTests(CustomWebApplicationFactory factory) : base(factory)
+        {
+        }
+
+        private async Task<(int StudentId, int InscriptionId, int OpenStateId, int FinalStateId)> SeedEntrepreneurshipAsync()
+        {
+            using var scope = _factory.Services.CreateScope();
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            var identificationType = new IdentificationType { Code = "CC" + Guid.NewGuid().ToString().Substring(0, 4), Name = "Cedula", Description = "Cedula", StatusRegister = true };
+            var faculty = new Faculty { Code = "ING" + Guid.NewGuid().ToString().Substring(0, 4), Name = "Ingenieria", StatusRegister = true };
+            var program = new AcademicProgram { Code = "SIS" + Guid.NewGuid().ToString().Substring(0, 4), Name = "Sistemas", Faculty = faculty, StatusRegister = true };
+            context.Set<IdentificationType>().Add(identificationType);
+            context.Set<Faculty>().Add(faculty);
+            context.Set<AcademicProgram>().Add(program);
+
+            var student = new User
+            {
+                FirstName = "Estudiante",
+                LastName = "Emprendedor",
+                Email = $"student_{Guid.NewGuid()}@test.com",
+                Identification = Guid.NewGuid().ToString().Substring(0, 10),
+                IdIdentificationType = identificationType.Id,
+                IdAcademicProgram = program.Id,
+                StatusRegister = true
+            };
+            context.Set<User>().Add(student);
+
+            var modality = new Modality
+            {
+                Name = "Emprendimiento " + Guid.NewGuid(),
+                Description = "Emprendimiento",
+                Code = "EMPRENDIMIENTO",
+                StatusRegister = true
+            };
+            context.Set<Modality>().Add(modality);
+
+            var stageModality = new StageModality
+            {
+                Name = "EMP Fase Propuesta " + Guid.NewGuid(),
+                Code = "EMP_FASE_PROPUESTA_" + Guid.NewGuid().ToString().Substring(0, 4),
+                Modality = modality,
+                StatusRegister = true
+            };
+            context.Set<StageModality>().Add(stageModality);
+            await context.SaveChangesAsync();
+
+            var openState = new StateStage
+            {
+                IdStageModality = stageModality.Id,
+                Code = "EMP_PROP_PENDIENTE_" + Guid.NewGuid().ToString().Substring(0, 4),
+                Name = "Pendiente Radicacion Propuesta",
+                StatusRegister = true
+            };
+            var finalState = new StateStage
+            {
+                IdStageModality = stageModality.Id,
+                Code = "EMP_PROP_APROBADO_" + Guid.NewGuid().ToString().Substring(0, 4),
+                Name = "Propuesta Aprobada",
+                IsFinalStateForStage = true,
+                IsFinalStateForModalityOverall = true,
+                StatusRegister = true
+            };
+            context.Set<StateStage>().Add(openState);
+            context.Set<StateStage>().Add(finalState);
+
+            var state = new StateInscription { Name = "Activo " + Guid.NewGuid(), Description = "Activo", StatusRegister = true };
+            var period = new AcademicPeriod { Code = "2026-" + Guid.NewGuid().ToString().Substring(0, 4), StartDate = DateTime.Now, EndDate = DateTime.Now.AddMonths(6), StatusRegister = true };
+            context.Set<StateInscription>().Add(state);
+            context.Set<AcademicPeriod>().Add(period);
+            await context.SaveChangesAsync();
+
+            var inscription = new InscriptionModality
+            {
+                IdModality = modality.Id,
+                IdStateInscription = state.Id,
+                IdAcademicPeriod = period.Id,
+                StatusRegister = true
+            };
+            context.Set<InscriptionModality>().Add(inscription);
+            await context.SaveChangesAsync();
+
+            context.Set<UserInscriptionModality>().Add(new UserInscriptionModality
+            {
+                IdInscriptionModality = inscription.Id,
+                IdUser = student.Id,
+                IsConfirmed = true,
+                StatusRegister = true
+            });
+
+            var entrepreneurship = new Entrepreneurship
+            {
+                Id = inscription.Id,
+                IdStateStage = openState.Id,
+                StatusRegister = true
+            };
+            context.Set<Entrepreneurship>().Add(entrepreneurship);
+            await context.SaveChangesAsync();
+
+            return (student.Id, inscription.Id, openState.Id, finalState.Id);
+        }
+
+        [Fact]
+        public async Task Patch_StudentMember_UpdatesInitiativeMetadataWithoutStateChange()
+        {
+            var (studentId, inscriptionId, openStateId, _) = await SeedEntrepreneurshipAsync();
+
+            _client.DefaultRequestHeaders.Add("X-Test-UserId", studentId.ToString());
+            _client.DefaultRequestHeaders.Add("X-Test-Permissions", "N2EMR");
+
+            var response = await _client.PatchAsJsonAsync($"/api/Entrepreneurship/{inscriptionId}", new
+            {
+                initiativeTitle = "Plataforma de logistica rural",
+                economicSector = "Tecnologia",
+                methodologicalAdvisorName = "Ana Martinez (UE-UPC)"
+            });
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var result = await response.Content.ReadFromJsonAsync<ApiResponse<EntrepreneurshipDto>>();
+            result!.Data.InitiativeTitle.Should().Be("Plataforma de logistica rural");
+            result.Data.EconomicSector.Should().Be("Tecnologia");
+            result.Data.MethodologicalAdvisorName.Should().Be("Ana Martinez (UE-UPC)");
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var stored = context.Set<Entrepreneurship>().Find(inscriptionId);
+                stored.Should().NotBeNull();
+                stored!.InitiativeTitle.Should().Be("Plataforma de logistica rural");
+                stored.IdStateStage.Should().Be(openStateId);
+            }
+        }
+
+        [Fact]
+        public async Task Patch_NonMemberUser_CannotUpdateMetadata()
+        {
+            var (_, inscriptionId, _, _) = await SeedEntrepreneurshipAsync();
+
+            _client.DefaultRequestHeaders.Add("X-Test-UserId", "9999");
+            _client.DefaultRequestHeaders.Add("X-Test-Permissions", "N2EMR");
+
+            var response = await _client.PatchAsJsonAsync($"/api/Entrepreneurship/{inscriptionId}", new
+            {
+                initiativeTitle = "Intento ajeno"
+            });
+
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        [Fact]
+        public async Task Patch_StudentMember_CannotSelfApproveState()
+        {
+            var (studentId, inscriptionId, _, finalStateId) = await SeedEntrepreneurshipAsync();
+
+            _client.DefaultRequestHeaders.Add("X-Test-UserId", studentId.ToString());
+            _client.DefaultRequestHeaders.Add("X-Test-Permissions", "N2EMR");
+
+            var response = await _client.PatchAsJsonAsync($"/api/Entrepreneurship/{inscriptionId}", new
+            {
+                idStateStage = finalStateId
+            });
+
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        [Fact]
+        public async Task Patch_MetadataBlocked_WhenStageIsFinal()
+        {
+            var (_, inscriptionId, _, finalStateId) = await SeedEntrepreneurshipAsync();
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var stored = context.Set<Entrepreneurship>().Find(inscriptionId);
+                stored!.IdStateStage = finalStateId;
+                await context.SaveChangesAsync();
+            }
+
+            var response = await _client.PatchAsJsonAsync($"/api/Entrepreneurship/{inscriptionId}", new
+            {
+                initiativeTitle = "Cambio tardio"
+            });
+
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        [Fact]
+        public async Task CreateConfirmedAsesor_SyncsThematicAdvisorName_AndRevocationClearsIt()
+        {
+            var (_, inscriptionId, _, _) = await SeedEntrepreneurshipAsync();
+
+            using var scope = _factory.Services.CreateScope();
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            var identificationType = context.Set<IdentificationType>().First();
+            var program = context.Set<AcademicProgram>().First();
+
+            var teacher = new User
+            {
+                FirstName = "Juan",
+                LastName = "Asesor",
+                Email = $"asesor_{Guid.NewGuid()}@test.com",
+                Identification = Guid.NewGuid().ToString().Substring(0, 10),
+                IdIdentificationType = identificationType.Id,
+                IdAcademicProgram = program.Id,
+                StatusRegister = true
+            };
+            context.Set<User>().Add(teacher);
+
+            var asesorType = new TypeTeachingAssignment
+            {
+                Name = "Asesor Tematico",
+                Description = "Asesor Tematico",
+                Code = "ASESOR",
+                StatusRegister = true
+            };
+            context.Set<TypeTeachingAssignment>().Add(asesorType);
+            await context.SaveChangesAsync();
+
+            context.Set<TeacherEnabledCargo>().Add(new TeacherEnabledCargo
+            {
+                IdUser = teacher.Id,
+                IdTypeTeachingAssignment = asesorType.Id,
+                StatusRegister = true
+            });
+            await context.SaveChangesAsync();
+            var teacherId = teacher.Id;
+            var asesorTypeId = asesorType.Id;
+
+            var createResponse = await _client.PostAsJsonAsync("/api/TeachingAssignment", new TeachingAssignmentDto
+            {
+                IdInscriptionModality = inscriptionId,
+                IdTeacher = teacherId,
+                IdTypeTeachingAssignment = asesorTypeId,
+                IsConfirmed = true,
+                StatusRegister = true
+            });
+            createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+
+            using (var verifyScope = _factory.Services.CreateScope())
+            {
+                var verifyContext = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var stored = verifyContext.Set<Entrepreneurship>().Find(inscriptionId)!;
+                stored.ThematicAdvisorName.Should().Be("Juan Asesor");
+
+                var assignmentId = verifyContext.Set<TeachingAssignment>()
+                    .First(x => x.IdInscriptionModality == inscriptionId && x.IdTeacher == teacherId).Id;
+
+                var revokeResponse = await _client.PatchAsJsonAsync($"/api/TeachingAssignment/{assignmentId}/status",
+                    new UpdateStatusRequestDto
+                    {
+                        StatusRegister = false,
+                        IdUserUpdateAt = 1,
+                        OperationRegister = "TEST_REVOKE"
+                    });
+                revokeResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            }
+
+            using (var finalScope = _factory.Services.CreateScope())
+            {
+                var finalContext = finalScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var cleared = finalContext.Set<Entrepreneurship>().Find(inscriptionId)!;
+                cleared.ThematicAdvisorName.Should().BeNull();
+            }
+        }
+    }
+}
