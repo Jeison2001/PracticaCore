@@ -16,6 +16,7 @@ namespace Infrastructure.Data.Configurations
             builder.Property(e => e.InitiativeTitle).HasColumnName("InitiativeTitle").HasMaxLength(500).IsRequired(false);
             builder.Property(e => e.EconomicSector).HasColumnName("EconomicSector").HasMaxLength(255).IsRequired(false);
             builder.Property(e => e.MethodologicalAdvisorName).HasColumnName("MethodologicalAdvisorName").HasMaxLength(50).IsRequired(false);
+            builder.Property(e => e.IdMethodologicalAdvisor).HasColumnName("IdMethodologicalAdvisor").IsRequired(false);
             builder.Property(e => e.ThematicAdvisorName).HasColumnName("ThematicAdvisorName").HasMaxLength(50).IsRequired(false);
             builder.Property(e => e.PitchApprovalDate).HasColumnName("PitchApprovalDate").IsRequired(false);
             builder.Property(e => e.Observations).HasColumnName("Observations").HasColumnType("text").IsRequired(false);
@@ -28,6 +29,10 @@ namespace Infrastructure.Data.Configurations
             builder.HasOne(e => e.StateStage)
                 .WithMany()
                 .HasForeignKey(e => e.IdStateStage);
+
+            builder.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(e => e.IdMethodologicalAdvisor);
         }
     }
 }

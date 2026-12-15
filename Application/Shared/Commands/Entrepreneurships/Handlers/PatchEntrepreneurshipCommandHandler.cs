@@ -84,7 +84,8 @@ namespace Application.Shared.Commands.Entrepreneurships.Handlers
             var hasInitiativeMetadata =
                 request.Dto.InitiativeTitle != null ||
                 request.Dto.EconomicSector != null ||
-                request.Dto.MethodologicalAdvisorName != null;
+                request.Dto.MethodologicalAdvisorName != null ||
+                request.Dto.IdMethodologicalAdvisor.HasValue;
 
             if (hasInitiativeMetadata)
             {
@@ -117,13 +118,45 @@ namespace Application.Shared.Commands.Entrepreneurships.Handlers
                     updatedProperties.Add(x => x.EconomicSector);
                 }
 
-                if (request.Dto.MethodologicalAdvisorName != null)
+                if (request.Dto.IdMethodologicalAdvisor.HasValue)
                 {
+                    var advisorId = request.Dto.IdMethodologicalAdvisor.Value;
+                    if (advisorId <= 0)
+                    {
+                        // 0 = limpiar: sin asesor metodológico asociado.
+                        entity.IdMethodologicalAdvisor = null;
+                        entity.MethodologicalAdvisorName = null;
+                    }
+                    else
+                    {
+                        var advisor = await _unitOfWork.GetRepository<User, int>().GetByIdAsync(advisorId);
+                        if (advisor == null || !advisor.StatusRegister)
+                            throw new InvalidOperationException("El asesor metodológico indicado no existe o está inactivo.");
+
+                        var cargoHabilitado = await _unitOfWork.GetRepository<TeacherEnabledCargo, int>()
+                            .AnyAsync(x => x.IdUser == advisorId &&
+                                           x.TypeTeachingAssignment.Code == "ASESOR" &&
+                                           x.StatusRegister,
+                                      cancellationToken);
+                        if (!cargoHabilitado)
+                            throw new InvalidOperationException("El docente no tiene habilitado el cargo de Asesor (ASESOR) para actuar como asesor metodológico.");
+
+                        entity.IdMethodologicalAdvisor = advisorId;
+                        entity.MethodologicalAdvisorName = string.Join(" ", advisor.FirstName, advisor.LastName).Trim();
+                    }
+                    updatedProperties.Add(x => x.IdMethodologicalAdvisor);
+                    updatedProperties.Add(x => x.MethodologicalAdvisorName);
+                }
+                else if (request.Dto.MethodologicalAdvisorName != null)
+                {
+                    // Ruta legada de texto libre (o vacío para limpiar): sin ID asociado.
                     var value = request.Dto.MethodologicalAdvisorName.Trim();
                     if (value.Length > 250)
                         throw new InvalidOperationException("El nombre del asesor metodológico no puede exceder 250 caracteres.");
                     entity.MethodologicalAdvisorName = value;
+                    entity.IdMethodologicalAdvisor = null;
                     updatedProperties.Add(x => x.MethodologicalAdvisorName);
+                    updatedProperties.Add(x => x.IdMethodologicalAdvisor);
                 }
             }
 
