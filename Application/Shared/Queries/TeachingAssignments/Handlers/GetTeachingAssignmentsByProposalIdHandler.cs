@@ -39,7 +39,8 @@ namespace Application.Shared.Queries.TeachingAssignments.Handlers
                 IdTypeTeachingAssignment = detail.TeachingAssignment.IdTypeTeachingAssignment,
                 AssignmentType = detail.TypeTeachingAssignment?.Name ?? string.Empty,
                 StatusRegister = detail.TeachingAssignment.StatusRegister,
-                IsConfirmed = detail.TeachingAssignment.IsConfirmed
+                IsConfirmed = detail.TeachingAssignment.IsConfirmed,
+                EsMetodologico = detail.TeachingAssignment.EsMetodologico
             }).ToList();
             return result;
         }
