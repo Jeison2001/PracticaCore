@@ -17,6 +17,7 @@ namespace Infrastructure.Data.Configurations
             builder.Property(e => e.IdUserCreatedAt).HasColumnName("IdUserCreatedAt").IsRequired(false);
             builder.Property(e => e.IdTeacherResearchProfile).HasColumnName("IdTeacherResearchProfile").IsRequired(false);
             builder.Property(e => e.IsConfirmed).HasColumnName("IsConfirmed").HasDefaultValue(true).IsRequired();
+            builder.Property(e => e.EsMetodologico).HasColumnName("EsMetodologico").HasDefaultValue(false).IsRequired();
 
             // Configure foreign key relationships
             builder.HasOne(e => e.InscriptionModality)

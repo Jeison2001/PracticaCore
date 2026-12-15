@@ -49,7 +49,8 @@ namespace Application.Common.Services
                     x => x.IdInscriptionModality == inscriptionModalityId &&
                          asesorTypeIds.Contains(x.IdTypeTeachingAssignment) &&
                          x.IsConfirmed &&
-                         x.StatusRegister,
+                         x.StatusRegister &&
+                         !x.EsMetodologico,
                     cancellationToken);
 
             string? advisorName = null;

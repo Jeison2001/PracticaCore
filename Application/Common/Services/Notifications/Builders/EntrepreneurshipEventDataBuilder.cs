@@ -60,7 +60,6 @@ namespace Application.Common.Services.Notifications.Builders
                     entity.Observations);
                 data["InitiativeTitle"] = entity.InitiativeTitle ?? "-";
                 data["EconomicSector"] = entity.EconomicSector ?? "-";
-                data["MethodologicalAdvisorName"] = entity.MethodologicalAdvisorName ?? "-";
                 data["ThematicAdvisorName"] = entity.ThematicAdvisorName ?? "-";
                 data["PitchApprovalDate"] = NotificationFormattingHelper.ToColombiaCalendarDate(entity.PitchApprovalDate, "-");
                 return data;

@@ -8,6 +8,9 @@ namespace Domain.Entities
         public DateTimeOffset? RevocationDate { get; set; }
         public int? IdTeacherResearchProfile { get; set; }
         public bool IsConfirmed { get; set; } = true;
+        /// <summary>Emprendimiento: true cuando la asignación ASESOR corresponde al
+        /// Asesor Metodológico UE; false (default) para el Asesor Temático.</summary>
+        public bool EsMetodologico { get; set; } = false;
 
         // Navigation properties
         public virtual InscriptionModality InscriptionModality { get; set; } = null!;

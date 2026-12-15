@@ -81,6 +81,7 @@ CREATE TABLE ""{schema}"".""TeachingAssignment"" (
     ""IdTeacherResearchProfile"" integer NULL,
     ""RevocationDate"" timestamp with time zone NULL,
     ""IsConfirmed"" boolean NOT NULL DEFAULT false,
+    ""EsMetodologico"" boolean NOT NULL DEFAULT false,
     ""IdUserCreatedAt"" integer NULL,
     ""CreatedAt"" timestamp with time zone NOT NULL DEFAULT now(),
     ""IdUserUpdatedAt"" integer NULL,

@@ -133,15 +133,13 @@ namespace Tests.Integration.Entrepreneurships
             var response = await _client.PatchAsJsonAsync($"/api/Entrepreneurship/{inscriptionId}", new
             {
                 initiativeTitle = "Plataforma de logistica rural",
-                economicSector = "Tecnologia",
-                methodologicalAdvisorName = "Ana Martinez (UE-UPC)"
+                economicSector = "Tecnologia"
             });
 
             response.StatusCode.Should().Be(HttpStatusCode.OK);
             var result = await response.Content.ReadFromJsonAsync<ApiResponse<EntrepreneurshipDto>>();
             result!.Data.InitiativeTitle.Should().Be("Plataforma de logistica rural");
             result.Data.EconomicSector.Should().Be("Tecnologia");
-            result.Data.MethodologicalAdvisorName.Should().Be("Ana Martinez (UE-UPC)");
 
             using (var scope = _factory.Services.CreateScope())
             {
@@ -425,38 +423,40 @@ namespace Tests.Integration.Entrepreneurships
             response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
 
-        private async Task<(int TeacherId, int AsesorTypeId)> SeedMethodologicalAdvisorAsync(bool enableAsesorCargo)
+        [Fact]
+        public async Task StudentMember_CanSuggestMethodologicalAdvisor_WithFlag_AndItDoesNotSyncThematicName()
         {
-            using var scope = _factory.Services.CreateScope();
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var (studentId, inscriptionId, _, _) = await SeedEntrepreneurshipAsync();
 
-            var identificationType = context.Set<IdentificationType>().First();
-            var program = context.Set<AcademicProgram>().First();
+            int teacherId;
+            int asesorTypeId;
 
-            var teacher = new User
+            using (var scope = _factory.Services.CreateScope())
             {
-                FirstName = "Ana",
-                LastName = "Metodologica",
-                Email = $"metod_{Guid.NewGuid()}@test.com",
-                Identification = Guid.NewGuid().ToString().Substring(0, 10),
-                IdIdentificationType = identificationType.Id,
-                IdAcademicProgram = program.Id,
-                StatusRegister = true
-            };
-            context.Set<User>().Add(teacher);
+                var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var identificationType = context.Set<IdentificationType>().First();
+                var program = context.Set<AcademicProgram>().First();
 
-            var asesorType = new TypeTeachingAssignment
-            {
-                Name = "Asesor Metodologico " + Guid.NewGuid().ToString().Substring(0, 4),
-                Description = "Asesor",
-                Code = "ASESOR",
-                StatusRegister = true
-            };
-            context.Set<TypeTeachingAssignment>().Add(asesorType);
-            await context.SaveChangesAsync();
-
-            if (enableAsesorCargo)
-            {
+                var teacher = new User
+                {
+                    FirstName = "Ana",
+                    LastName = "Metodologica",
+                    Email = $"metod_{Guid.NewGuid()}@test.com",
+                    Identification = Guid.NewGuid().ToString().Substring(0, 10),
+                    IdIdentificationType = identificationType.Id,
+                    IdAcademicProgram = program.Id,
+                    StatusRegister = true
+                };
+                context.Set<User>().Add(teacher);
+                var asesorType = new TypeTeachingAssignment
+                {
+                    Name = "Asesor Metodologico " + Guid.NewGuid().ToString().Substring(0, 4),
+                    Description = "Asesor",
+                    Code = "ASESOR",
+                    StatusRegister = true
+                };
+                context.Set<TypeTeachingAssignment>().Add(asesorType);
+                await context.SaveChangesAsync();
                 context.Set<TeacherEnabledCargo>().Add(new TeacherEnabledCargo
                 {
                     IdUser = teacher.Id,
@@ -464,91 +464,156 @@ namespace Tests.Integration.Entrepreneurships
                     StatusRegister = true
                 });
                 await context.SaveChangesAsync();
+                teacherId = teacher.Id;
+                asesorTypeId = asesorType.Id;
+
+                _client.DefaultRequestHeaders.Add("X-Test-UserId", studentId.ToString());
+                _client.DefaultRequestHeaders.Add("X-Test-Permissions", "N2EMR");
+
+                var suggestResponse = await _client.PostAsJsonAsync("/api/TeachingAssignment", new TeachingAssignmentDto
+                {
+                    IdInscriptionModality = inscriptionId,
+                    IdTeacher = teacherId,
+                    IdTypeTeachingAssignment = asesorTypeId,
+                    IsConfirmed = false,
+                    EsMetodologico = true,
+                    StatusRegister = true
+                });
+                suggestResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+
+                _client.DefaultRequestHeaders.Remove("X-Test-UserId");
+                _client.DefaultRequestHeaders.Remove("X-Test-Permissions");
+                _client.DefaultRequestHeaders.Add("X-Test-UserId", "1");
+                _client.DefaultRequestHeaders.Add("X-Test-Permissions", "N3EMSGA");
+
+                var confirmResponse = await _client.PostAsJsonAsync("/api/TeachingAssignment", new TeachingAssignmentDto
+                {
+                    IdInscriptionModality = inscriptionId,
+                    IdTeacher = teacherId,
+                    IdTypeTeachingAssignment = asesorTypeId,
+                    IsConfirmed = true,
+                    EsMetodologico = true,
+                    StatusRegister = true
+                });
+                confirmResponse.StatusCode.Should().Be(HttpStatusCode.Created);
             }
 
-            return (teacher.Id, asesorType.Id);
-        }
-
-        [Fact]
-        public async Task Patch_StudentMember_SetsMethodologicalAdvisorById_AndDerivesName()
-        {
-            var (studentId, inscriptionId, _, _) = await SeedEntrepreneurshipAsync();
-            var (teacherId, _) = await SeedMethodologicalAdvisorAsync(enableAsesorCargo: true);
-
-            _client.DefaultRequestHeaders.Add("X-Test-UserId", studentId.ToString());
-            _client.DefaultRequestHeaders.Add("X-Test-Permissions", "N2EMR");
-
-            var response = await _client.PatchAsJsonAsync($"/api/Entrepreneurship/{inscriptionId}", new
+            using (var verifyScope = _factory.Services.CreateScope())
             {
-                idMethodologicalAdvisor = teacherId
-            });
+                var verifyContext = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
-            var result = await response.Content.ReadFromJsonAsync<ApiResponse<EntrepreneurshipDto>>();
-            result!.Data.IdMethodologicalAdvisor.Should().Be(teacherId);
-            result.Data.MethodologicalAdvisorName.Should().Be("Ana Metodologica");
+                var assignment = verifyContext.Set<TeachingAssignment>()
+                    .First(x => x.IdInscriptionModality == inscriptionId);
+                assignment.EsMetodologico.Should().BeTrue();
+                assignment.IsConfirmed.Should().BeTrue();
 
-            using (var scope = _factory.Services.CreateScope())
-            {
-                var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var stored = context.Set<Entrepreneurship>().Find(inscriptionId)!;
-                stored.IdMethodologicalAdvisor.Should().Be(teacherId);
-                stored.MethodologicalAdvisorName.Should().Be("Ana Metodologica");
-            }
-        }
-
-        [Fact]
-        public async Task Patch_StudentMember_ClearsMethodologicalAdvisor_WithZeroId()
-        {
-            var (studentId, inscriptionId, _, _) = await SeedEntrepreneurshipAsync();
-            var (teacherId, _) = await SeedMethodologicalAdvisorAsync(enableAsesorCargo: true);
-
-            _client.DefaultRequestHeaders.Add("X-Test-UserId", studentId.ToString());
-            _client.DefaultRequestHeaders.Add("X-Test-Permissions", "N2EMR");
-
-            var setResponse = await _client.PatchAsJsonAsync($"/api/Entrepreneurship/{inscriptionId}", new
-            {
-                idMethodologicalAdvisor = teacherId
-            });
-            setResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-
-            var clearResponse = await _client.PatchAsJsonAsync($"/api/Entrepreneurship/{inscriptionId}", new
-            {
-                idMethodologicalAdvisor = 0
-            });
-            clearResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-
-            using (var scope = _factory.Services.CreateScope())
-            {
-                var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var stored = context.Set<Entrepreneurship>().Find(inscriptionId)!;
-                stored.IdMethodologicalAdvisor.Should().BeNull();
-                stored.MethodologicalAdvisorName.Should().BeNull();
+                var stored = verifyContext.Set<Entrepreneurship>().Find(inscriptionId)!;
+                stored.ThematicAdvisorName.Should().BeNull();
             }
         }
 
         [Fact]
-        public async Task Patch_MethodologicalAdvisorById_RequiresTeacherEnabledAsAsesor()
+        public async Task ConfirmingThematicAdvisor_StillSyncsName_AlongsideMethodological()
         {
-            var (studentId, inscriptionId, _, _) = await SeedEntrepreneurshipAsync();
-            var (teacherId, _) = await SeedMethodologicalAdvisorAsync(enableAsesorCargo: false);
+            var (_, inscriptionId, _, _) = await SeedEntrepreneurshipAsync();
 
-            _client.DefaultRequestHeaders.Add("X-Test-UserId", studentId.ToString());
-            _client.DefaultRequestHeaders.Add("X-Test-Permissions", "N2EMR");
-
-            var response = await _client.PatchAsJsonAsync($"/api/Entrepreneurship/{inscriptionId}", new
-            {
-                idMethodologicalAdvisor = teacherId
-            });
-
-            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            int thematicTeacherId;
+            int methodologicalTeacherId;
+            int asesorTypeId;
 
             using (var scope = _factory.Services.CreateScope())
             {
                 var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var stored = context.Set<Entrepreneurship>().Find(inscriptionId)!;
-                stored.IdMethodologicalAdvisor.Should().BeNull();
-                stored.MethodologicalAdvisorName.Should().BeNull();
+                var identificationType = context.Set<IdentificationType>().First();
+                var program = context.Set<AcademicProgram>().First();
+
+                var asesorType = new TypeTeachingAssignment
+                {
+                    Name = "Asesor Dual " + Guid.NewGuid().ToString().Substring(0, 4),
+                    Description = "Asesor",
+                    Code = "ASESOR",
+                    StatusRegister = true
+                };
+                context.Set<TypeTeachingAssignment>().Add(asesorType);
+
+                var tematico = new User
+                {
+                    FirstName = "Juan",
+                    LastName = "Tematico",
+                    Email = $"tematico_{Guid.NewGuid()}@test.com",
+                    Identification = Guid.NewGuid().ToString().Substring(0, 10),
+                    IdIdentificationType = identificationType.Id,
+                    IdAcademicProgram = program.Id,
+                    StatusRegister = true
+                };
+                var metodologico = new User
+                {
+                    FirstName = "Ana",
+                    LastName = "Metodologica",
+                    Email = $"metod2_{Guid.NewGuid()}@test.com",
+                    Identification = Guid.NewGuid().ToString().Substring(0, 10),
+                    IdIdentificationType = identificationType.Id,
+                    IdAcademicProgram = program.Id,
+                    StatusRegister = true
+                };
+                context.Set<User>().Add(tematico);
+                context.Set<User>().Add(metodologico);
+                await context.SaveChangesAsync();
+                context.Set<TeacherEnabledCargo>().Add(new TeacherEnabledCargo
+                {
+                    IdUser = tematico.Id,
+                    IdTypeTeachingAssignment = asesorType.Id,
+                    StatusRegister = true
+                });
+                context.Set<TeacherEnabledCargo>().Add(new TeacherEnabledCargo
+                {
+                    IdUser = metodologico.Id,
+                    IdTypeTeachingAssignment = asesorType.Id,
+                    StatusRegister = true
+                });
+                await context.SaveChangesAsync();
+                thematicTeacherId = tematico.Id;
+                methodologicalTeacherId = metodologico.Id;
+                asesorTypeId = asesorType.Id;
+            }
+
+            _client.DefaultRequestHeaders.Add("X-Test-UserId", "1");
+            _client.DefaultRequestHeaders.Add("X-Test-Permissions", "N3EMSGA");
+
+            var metodologicoResponse = await _client.PostAsJsonAsync("/api/TeachingAssignment", new TeachingAssignmentDto
+            {
+                IdInscriptionModality = inscriptionId,
+                IdTeacher = methodologicalTeacherId,
+                IdTypeTeachingAssignment = asesorTypeId,
+                IsConfirmed = true,
+                EsMetodologico = true,
+                StatusRegister = true
+            });
+            metodologicoResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+
+            var tematicoResponse = await _client.PostAsJsonAsync("/api/TeachingAssignment", new TeachingAssignmentDto
+            {
+                IdInscriptionModality = inscriptionId,
+                IdTeacher = thematicTeacherId,
+                IdTypeTeachingAssignment = asesorTypeId,
+                IsConfirmed = true,
+                EsMetodologico = false,
+                StatusRegister = true
+            });
+            tematicoResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+
+            using (var verifyScope = _factory.Services.CreateScope())
+            {
+                var verifyContext = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+                var assignments = verifyContext.Set<TeachingAssignment>()
+                    .Where(x => x.IdInscriptionModality == inscriptionId).ToList();
+                assignments.Should().HaveCount(2);
+                assignments.Count(a => a.EsMetodologico && a.IsConfirmed).Should().Be(1);
+                assignments.Count(a => !a.EsMetodologico && a.IsConfirmed).Should().Be(1);
+
+                var stored = verifyContext.Set<Entrepreneurship>().Find(inscriptionId)!;
+                stored.ThematicAdvisorName.Should().Be("Juan Tematico");
             }
         }
     }

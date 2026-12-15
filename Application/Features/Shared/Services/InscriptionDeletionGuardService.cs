@@ -273,7 +273,6 @@ namespace Application.Features.Shared.Services
             (state != null && !state.IsInitialState)
             || !string.IsNullOrWhiteSpace(e.InitiativeTitle)
             || !string.IsNullOrWhiteSpace(e.EconomicSector)
-            || !string.IsNullOrWhiteSpace(e.MethodologicalAdvisorName)
             || e.PitchApprovalDate.HasValue
             || !string.IsNullOrWhiteSpace(e.Observations);
 
