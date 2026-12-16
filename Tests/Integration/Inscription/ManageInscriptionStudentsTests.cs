@@ -396,5 +396,184 @@ namespace Tests.Integration.Inscription
                 raw.Should().Contain("al menos un estudiante vinculado");
             }
         }
+
+        [Fact]
+        public async Task AddStudent_AdvancedStagesAndEdgeCases_SyncsPermissionsAndEnforcesAllGuards()
+        {
+            var seed = await SeedAsync();
+            int pgStage3InscId;
+            int empInscId;
+            int rejectedInscId;
+            int finalGlobalInscId;
+            int nonStudentUserId;
+            int inactiveStudentId;
+            int freeStudentForPg3Id;
+            int freeStudentForEmpId;
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var idType = ctx.Set<IdentificationType>().First(x => x.Code == "CC");
+                var program = ctx.Set<AcademicProgram>().First(x => x.Code == "ING_SIS_INT");
+                var studentRole = ctx.Set<Role>().First(x => x.Code == "STUDENT");
+
+                var empModality = ctx.Set<Modality>().FirstOrDefault(x => x.Code == ModalityCodes.Emprendimiento)
+                    ?? new Modality { Code = ModalityCodes.Emprendimiento, Name = "Emprendimiento", MaxStudents = 2, StatusRegister = true };
+                if (empModality.Id == 0) ctx.Set<Modality>().Add(empModality);
+                else empModality.MaxStudents = 2;
+
+                var pgStage3 = new StageModality { IdModality = seed.PgModalityId, Code = StageModalityCodes.PgFaseProyectoInforme, Name = "Proyecto Final", StageOrder = 3, StatusRegister = true };
+                ctx.Set<StageModality>().Add(pgStage3);
+                await ctx.SaveChangesAsync();
+
+                var empStage1 = new StageModality { IdModality = empModality.Id, Code = StageModalityCodes.EmpFasePropuesta, Name = "Propuesta Emp", StageOrder = 1, StatusRegister = true };
+                ctx.Set<StageModality>().Add(empStage1);
+
+                var existingCodes = ctx.Set<Permission>().Select(p => p.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var code in new[] { PermissionCodes.Emprendimiento.N1EM, PermissionCodes.Emprendimiento.N2EMR, PermissionCodes.Emprendimiento.N2EMC })
+                {
+                    if (!existingCodes.Contains(code))
+                        ctx.Set<Permission>().Add(new Permission { Code = code, Description = code, StatusRegister = true });
+                }
+
+                var suffix = Guid.NewGuid().ToString("N")[..6];
+                User MakeUser(string name, string prefix, bool active = true) => new()
+                {
+                    FirstName = name,
+                    LastName = "Edge",
+                    Email = $"{name.ToLowerInvariant()}.{suffix}@unicesar.edu.co",
+                    Identification = prefix + suffix,
+                    IdIdentificationType = idType.Id,
+                    IdAcademicProgram = program.Id,
+                    StatusRegister = active
+                };
+
+                var nonStudent = MakeUser("NoEst", "310");
+                var inactiveStudent = MakeUser("InactEst", "320", active: false);
+                var freePg3 = MakeUser("FreePg3", "330");
+                var freeEmp = MakeUser("FreeEmp", "340");
+                ctx.Set<User>().AddRange(nonStudent, inactiveStudent, freePg3, freeEmp);
+                await ctx.SaveChangesAsync();
+
+                ctx.Set<UserRole>().AddRange(
+                    new UserRole { IdUser = inactiveStudent.Id, IdRole = studentRole.Id, StatusRegister = true },
+                    new UserRole { IdUser = freePg3.Id, IdRole = studentRole.Id, StatusRegister = true },
+                    new UserRole { IdUser = freeEmp.Id, IdRole = studentRole.Id, StatusRegister = true });
+
+                var pg3Im = new InscriptionModality { IdModality = seed.PgModalityId, IdStateInscription = seed.ApprovedStateId, IdAcademicPeriod = seed.ActivePeriodId, IdStageModality = pgStage3.Id, StatusRegister = true };
+                var empIm = new InscriptionModality { IdModality = empModality.Id, IdStateInscription = seed.ApprovedStateId, IdAcademicPeriod = seed.ActivePeriodId, IdStageModality = empStage1.Id, StatusRegister = true };
+                var rejIm = new InscriptionModality { IdModality = seed.PgModalityId, IdStateInscription = seed.RejectedStateId, IdAcademicPeriod = seed.ActivePeriodId, IsFinalRejection = true, StatusRegister = true };
+                var finIm = new InscriptionModality { IdModality = seed.PgModalityId, IdStateInscription = seed.ApprovedStateId, IdAcademicPeriod = seed.ActivePeriodId, IdStageModality = seed.PgStage2Id, StatusRegister = true };
+                ctx.Set<InscriptionModality>().AddRange(pg3Im, empIm, rejIm, finIm);
+                await ctx.SaveChangesAsync();
+
+                ctx.Set<PreliminaryProject>().Add(new PreliminaryProject
+                {
+                    Id = finIm.Id,
+                    IdStateStage = seed.FinalOverallStateStageId,
+                    StatusRegister = true
+                });
+
+                ctx.Set<UserInscriptionModality>().AddRange(
+                    new UserInscriptionModality { IdInscriptionModality = rejIm.Id, IdUser = seed.Student1Id, IsConfirmed = true, StatusRegister = true },
+                    new UserInscriptionModality { IdInscriptionModality = rejIm.Id, IdUser = seed.Student2Id, IsConfirmed = true, StatusRegister = true },
+                    new UserInscriptionModality { IdInscriptionModality = finIm.Id, IdUser = seed.Student1Id, IsConfirmed = true, StatusRegister = true },
+                    new UserInscriptionModality { IdInscriptionModality = finIm.Id, IdUser = seed.Student2Id, IsConfirmed = true, StatusRegister = true });
+
+                await ctx.SaveChangesAsync();
+
+                pgStage3InscId = pg3Im.Id;
+                empInscId = empIm.Id;
+                rejectedInscId = rejIm.Id;
+                finalGlobalInscId = finIm.Id;
+                nonStudentUserId = nonStudent.Id;
+                inactiveStudentId = inactiveStudent.Id;
+                freeStudentForPg3Id = freePg3.Id;
+                freeStudentForEmpId = freeEmp.Id;
+            }
+
+            // 1. PG en Fase 3 (Proyecto Final) -> agrega con IsConfirmed=true y sincroniza N1PG..N3PGCPR (sin N2PGSU)
+            using (var req = CreateAuthorizedRequest(HttpMethod.Post, $"/api/Inscription/{pgStage3InscId}/students", 10, PermissionCodes.ModalidadesGrado.N3MGPI, new AddStudentToInscriptionDto { UserId = freeStudentForPg3Id }))
+            {
+                var res = await _client.SendAsync(req);
+                res.StatusCode.Should().Be(HttpStatusCode.OK);
+                var body = await res.Content.ReadFromJsonAsync<ApiResponse<InscriptionWithStudentsResponseDto>>();
+                body!.Data!.Students.Should().Contain(s => s.IdUser == freeStudentForPg3Id && s.IsConfirmed);
+            }
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var perms = (from up in ctx.Set<UserPermission>()
+                             join p in ctx.Set<Permission>() on up.IdPermission equals p.Id
+                             where up.IdUser == freeStudentForPg3Id && up.StatusRegister
+                             select p.Code).ToList();
+                perms.Should().Contain(new[]
+                {
+                    PermissionCodes.ProyectoGrado.N1PG,
+                    PermissionCodes.ProyectoGrado.N2PGP,
+                    PermissionCodes.ProyectoGrado.N2PGA,
+                    PermissionCodes.ProyectoGrado.N2PGPR,
+                    PermissionCodes.ProyectoGrado.N3PGRPR,
+                    PermissionCodes.ProyectoGrado.N3PGCPR
+                });
+                perms.Should().NotContain(PermissionCodes.ProyectoGrado.N2PGSU);
+            }
+
+            // 2. Emprendimiento -> sincroniza N1EM, N2EMR, N2EMC
+            using (var req = CreateAuthorizedRequest(HttpMethod.Post, $"/api/Inscription/{empInscId}/students", 10, PermissionCodes.ModalidadesGrado.N3MGPI, new AddStudentToInscriptionDto { UserId = freeStudentForEmpId }))
+            {
+                (await _client.SendAsync(req)).StatusCode.Should().Be(HttpStatusCode.OK);
+            }
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var perms = (from up in ctx.Set<UserPermission>()
+                             join p in ctx.Set<Permission>() on up.IdPermission equals p.Id
+                             where up.IdUser == freeStudentForEmpId && up.StatusRegister
+                             select p.Code).ToList();
+                perms.Should().Contain(new[]
+                {
+                    PermissionCodes.Emprendimiento.N1EM,
+                    PermissionCodes.Emprendimiento.N2EMR,
+                    PermissionCodes.Emprendimiento.N2EMC
+                });
+            }
+
+            // 3. Rechazar usuario sin rol STUDENT -> 400
+            using (var req = CreateAuthorizedRequest(HttpMethod.Post, $"/api/Inscription/{pgStage3InscId}/students", 10, PermissionCodes.ModalidadesGrado.N3MGPI, new AddStudentToInscriptionDto { UserId = nonStudentUserId }))
+            {
+                (await _client.SendAsync(req)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+
+            // 4. Rechazar estudiante inactivo -> 400
+            using (var req = CreateAuthorizedRequest(HttpMethod.Post, $"/api/Inscription/{pgStage3InscId}/students", 10, PermissionCodes.ModalidadesGrado.N3MGPI, new AddStudentToInscriptionDto { UserId = inactiveStudentId }))
+            {
+                (await _client.SendAsync(req)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+
+            // 5. Rechazar inscripción rechazada definitivamente -> 400
+            using (var req = CreateAuthorizedRequest(HttpMethod.Post, $"/api/Inscription/{rejectedInscId}/students", 10, PermissionCodes.ModalidadesGrado.N3MGPI, new AddStudentToInscriptionDto { UserId = seed.Student3Id }))
+            {
+                (await _client.SendAsync(req)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+
+            // 6. Rechazar inscripción en estado final global de modalidad -> 400 (tanto agregar como retirar)
+            using (var req = CreateAuthorizedRequest(HttpMethod.Post, $"/api/Inscription/{finalGlobalInscId}/students", 10, PermissionCodes.ModalidadesGrado.N3MGPI, new AddStudentToInscriptionDto { UserId = seed.Student3Id }))
+            {
+                (await _client.SendAsync(req)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+
+            using (var remRejReq = CreateAuthorizedRequest(HttpMethod.Delete, $"/api/Inscription/{rejectedInscId}/students/{seed.Student2Id}", 10, PermissionCodes.ModalidadesGrado.N3MGPI))
+            {
+                (await _client.SendAsync(remRejReq)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+
+            using (var remFinReq = CreateAuthorizedRequest(HttpMethod.Delete, $"/api/Inscription/{finalGlobalInscId}/students/{seed.Student2Id}", 10, PermissionCodes.ModalidadesGrado.N3MGPI))
+            {
+                (await _client.SendAsync(remFinReq)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+        }
     }
 }

@@ -2,6 +2,7 @@ using Api.Authorization;
 using Api.Responses;
 using Application.Common.Services.Jobs;
 using Application.Shared.Commands;
+using Application.Shared.Commands.Users;
 using Application.Shared.DTOs;
 using Application.Shared.DTOs.Users;
 using Application.Shared.Queries;
@@ -179,6 +180,33 @@ namespace Api.Controllers
             }
 
             return result;
+        }
+
+        [RequirePermission(PermissionCodes.Configuraciones.N3CFSU)]
+        [HttpGet("{id}/deletion-eligibility")]
+        public async Task<IActionResult> GetDeletionEligibility(int id)
+        {
+            var ct = HttpContext?.RequestAborted ?? CancellationToken.None;
+            var result = await _mediator.Send(
+                new GetUserDeletionEligibilityQuery(id, User.GetCurrentUserInfo()),
+                ct);
+            return Ok(new ApiResponse<UserDeletionEligibilityDto> { Success = true, Data = result });
+        }
+
+        [RequirePermission(PermissionCodes.Configuraciones.N3CFSU)]
+        [HttpDelete("{id}")]
+        public async Task<IActionResult> DeletePermanently(int id)
+        {
+            var ct = HttpContext?.RequestAborted ?? CancellationToken.None;
+            var result = await _mediator.Send(
+                new DeleteUserPermanentlyCommand(id, User.GetCurrentUserInfo()),
+                ct);
+            return Ok(new ApiResponse<DeleteUserPermanentlyResponseDto>
+            {
+                Success = true,
+                Data = result,
+                Messages = new List<string> { "Usuario eliminado permanentemente exitosamente." }
+            });
         }
 
         private static bool IsSuccessStatusResult(IActionResult result) => result switch

@@ -952,5 +952,184 @@ namespace Tests.Integration.Inscription
                 new { idStateInscription = seed.ApprovedStateId });
             (await _client.SendAsync(patchDeniedReq)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
+
+        [Fact]
+        public async Task DeleteInscription_MultiModalityAdvancedStages_PaEmpAndArticle_CascadeSoftDeletesAndRevokesAllPermissions()
+        {
+            var seed = await SeedBaseGraphAsync();
+            int paInscId;
+            int empInscId;
+            int artInscId;
+            int paStudentId;
+            int empStudentId;
+            int artStudentId;
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+                var empModality = ctx.Set<Modality>().FirstOrDefault(x => x.Code == ModalityCodes.Emprendimiento)
+                    ?? new Modality { Code = ModalityCodes.Emprendimiento, Name = "Emprendimiento", MaxStudents = 2, StatusRegister = true };
+                if (empModality.Id == 0) ctx.Set<Modality>().Add(empModality);
+
+                var artModality = ctx.Set<Modality>().FirstOrDefault(x => x.Code == ModalityCodes.PublicacionArticulo)
+                    ?? new Modality { Code = ModalityCodes.PublicacionArticulo, Name = "Publicacion Articulo", MaxStudents = 1, StatusRegister = true };
+                if (artModality.Id == 0) ctx.Set<Modality>().Add(artModality);
+
+                var juradoType = ctx.Set<TypeTeachingAssignment>().FirstOrDefault(x => x.Code == "JURADO_EVALUADOR")
+                    ?? new TypeTeachingAssignment { Code = "JURADO_EVALUADOR", Name = "Jurado Evaluador", StatusRegister = true };
+                if (juradoType.Id == 0) ctx.Set<TypeTeachingAssignment>().Add(juradoType);
+
+                var asesorType = ctx.Set<TypeTeachingAssignment>().FirstOrDefault(x => x.Code == "ASESOR")
+                    ?? new TypeTeachingAssignment { Code = "ASESOR", Name = "Asesor", StatusRegister = true };
+                if (asesorType.Id == 0) ctx.Set<TypeTeachingAssignment>().Add(asesorType);
+
+                await ctx.SaveChangesAsync();
+
+                var paStage3 = new StageModality { IdModality = seed.PaModalityId, Code = StageModalityCodes.PaFaseEvaluacion, Name = "Fase 2 Evaluacion PA", StageOrder = 3, StatusRegister = true };
+                var empStage2 = new StageModality { IdModality = empModality.Id, Code = StageModalityCodes.EmpFasePlanNegocio, Name = "Fase 2 Plan Negocios", StageOrder = 2, StatusRegister = true };
+                var artStage2 = new StageModality { IdModality = artModality.Id, Code = "ART_S2_" + Guid.NewGuid().ToString("N")[..4], Name = "Fase 2 Articulo", StageOrder = 2, StatusRegister = true };
+                ctx.Set<StageModality>().AddRange(paStage3, empStage2, artStage2);
+                await ctx.SaveChangesAsync();
+
+                var empState = new StateStage { IdStageModality = empStage2.Id, Code = "EMP_ADV_" + Guid.NewGuid().ToString("N")[..4], Name = "En Revision Plan", StatusRegister = true };
+                var artState = new StateStage { IdStageModality = artStage2.Id, Code = "ART_ADV_" + Guid.NewGuid().ToString("N")[..4], Name = "En Revision Art", StatusRegister = true };
+                ctx.Set<StateStage>().AddRange(empState, artState);
+
+                EnsurePermissions(ctx,
+                    PermissionCodes.PracticaAcademica.N2PAF1,
+                    PermissionCodes.PracticaAcademica.N3PAF1R,
+                    PermissionCodes.PracticaAcademica.N3PAF1C,
+                    PermissionCodes.PracticaAcademica.N2PAF2,
+                    PermissionCodes.PracticaAcademica.N3PAF2R,
+                    PermissionCodes.PracticaAcademica.N3PAF2C,
+                    PermissionCodes.Emprendimiento.N1EM,
+                    PermissionCodes.Emprendimiento.N2EMR,
+                    PermissionCodes.Emprendimiento.N2EMC,
+                    PermissionCodes.PublicacionArticulo.N1PC,
+                    PermissionCodes.PublicacionArticulo.N2PCR,
+                    PermissionCodes.PublicacionArticulo.N2PCC);
+
+                var suffix = Guid.NewGuid().ToString("N")[..6];
+                User MakeStudent(string name, string prefix) => new()
+                {
+                    FirstName = name,
+                    LastName = "Multi",
+                    Email = $"{name.ToLowerInvariant()}.{suffix}@unicesar.edu.co",
+                    Identification = prefix + suffix,
+                    IdIdentificationType = seed.IdTypeId,
+                    IdAcademicProgram = seed.ProgramId,
+                    StatusRegister = true
+                };
+                var paStudent = MakeStudent("PaEst", "410");
+                var empStudent = MakeStudent("EmpEst", "420");
+                var artStudent = MakeStudent("ArtEst", "430");
+                ctx.Set<User>().AddRange(paStudent, empStudent, artStudent);
+                await ctx.SaveChangesAsync();
+
+                paStudentId = paStudent.Id;
+                empStudentId = empStudent.Id;
+                artStudentId = artStudent.Id;
+
+                var paIm = new InscriptionModality { IdModality = seed.PaModalityId, IdStateInscription = seed.ApprovedStateId, IdAcademicPeriod = seed.ActivePeriodId, IdStageModality = paStage3.Id, StatusRegister = true };
+                var empIm = new InscriptionModality { IdModality = empModality.Id, IdStateInscription = seed.ApprovedStateId, IdAcademicPeriod = seed.ActivePeriodId, IdStageModality = empStage2.Id, StatusRegister = true };
+                var artIm = new InscriptionModality { IdModality = artModality.Id, IdStateInscription = seed.ApprovedStateId, IdAcademicPeriod = seed.ActivePeriodId, IdStageModality = artStage2.Id, StatusRegister = true };
+                ctx.Set<InscriptionModality>().AddRange(paIm, empIm, artIm);
+                await ctx.SaveChangesAsync();
+
+                paInscId = paIm.Id;
+                empInscId = empIm.Id;
+                artInscId = artIm.Id;
+
+                ctx.Set<UserInscriptionModality>().AddRange(
+                    new UserInscriptionModality { IdInscriptionModality = paInscId, IdUser = paStudentId, IsConfirmed = true, StatusRegister = true },
+                    new UserInscriptionModality { IdInscriptionModality = empInscId, IdUser = empStudentId, IsConfirmed = true, StatusRegister = true },
+                    new UserInscriptionModality { IdInscriptionModality = artInscId, IdUser = artStudentId, IsConfirmed = true, StatusRegister = true });
+
+                ctx.Set<AcademicPractice>().Add(new AcademicPractice { Id = paInscId, IdStateStage = seed.PaAdvancedStateStageId, Title = "Practica Avanzada", StatusRegister = true });
+                ctx.Set<Entrepreneurship>().Add(new Entrepreneurship { Id = empInscId, IdStateStage = empState.Id, InitiativeTitle = "Startup Agro", StatusRegister = true });
+                ctx.Set<ScientificArticle>().Add(new ScientificArticle { Id = artInscId, IdStateStage = artState.Id, ArticleTitle = "IA en Salud", StatusRegister = true });
+
+                ctx.Set<Document>().AddRange(
+                    new Document { IdInscriptionModality = paInscId, IdDocumentType = seed.DocTypeId, Name = "pa.pdf", OriginalFileName = "pa.pdf", StoredFileName = "pa.pdf", StoragePath = "files/pa.pdf", MimeType = "application/pdf", FileSize = 512, StatusRegister = true },
+                    new Document { IdInscriptionModality = empInscId, IdDocumentType = seed.DocTypeId, Name = "emp.pdf", OriginalFileName = "emp.pdf", StoredFileName = "emp.pdf", StoragePath = "files/emp.pdf", MimeType = "application/pdf", FileSize = 512, StatusRegister = true },
+                    new Document { IdInscriptionModality = artInscId, IdDocumentType = seed.DocTypeId, Name = "art.pdf", OriginalFileName = "art.pdf", StoredFileName = "art.pdf", StoragePath = "files/art.pdf", MimeType = "application/pdf", FileSize = 512, StatusRegister = true });
+
+                ctx.Set<TeachingAssignment>().AddRange(
+                    new TeachingAssignment { IdInscriptionModality = paInscId, IdTeacher = seed.TeacherId, IdTypeTeachingAssignment = juradoType.Id, IsConfirmed = true, StatusRegister = true },
+                    new TeachingAssignment { IdInscriptionModality = empInscId, IdTeacher = seed.TeacherId, IdTypeTeachingAssignment = asesorType.Id, IsConfirmed = true, StatusRegister = true });
+
+                ctx.Set<Evaluation>().Add(new Evaluation
+                {
+                    EntityType = nameof(ScientificArticle),
+                    EntityId = artInscId,
+                    IdEvaluator = seed.TeacherId,
+                    IdEvaluationType = seed.EvalTypeProposalId,
+                    Observations = "Observación artículo",
+                    StatusRegister = true
+                });
+
+                void GrantAutoPerms(int uid, params string[] codes)
+                {
+                    var perms = ctx.Set<Permission>().Where(p => codes.Contains(p.Code)).ToList();
+                    foreach (var p in perms)
+                    {
+                        ctx.Set<UserPermission>().Add(new UserPermission
+                        {
+                            IdUser = uid,
+                            IdPermission = p.Id,
+                            StatusRegister = true,
+                            OperationRegister = "Asignado automáticamente por DomainEvent"
+                        });
+                    }
+                }
+
+                GrantAutoPerms(paStudentId,
+                    PermissionCodes.PracticaAcademica.N1PA,
+                    PermissionCodes.PracticaAcademica.N2PAF0, PermissionCodes.PracticaAcademica.N3PAF0R, PermissionCodes.PracticaAcademica.N3PAF0C,
+                    PermissionCodes.PracticaAcademica.N2PAF1, PermissionCodes.PracticaAcademica.N3PAF1R, PermissionCodes.PracticaAcademica.N3PAF1C,
+                    PermissionCodes.PracticaAcademica.N2PAF2, PermissionCodes.PracticaAcademica.N3PAF2R, PermissionCodes.PracticaAcademica.N3PAF2C);
+                GrantAutoPerms(empStudentId,
+                    PermissionCodes.Emprendimiento.N1EM, PermissionCodes.Emprendimiento.N2EMR, PermissionCodes.Emprendimiento.N2EMC);
+                GrantAutoPerms(artStudentId,
+                    PermissionCodes.PublicacionArticulo.N1PC, PermissionCodes.PublicacionArticulo.N2PCR, PermissionCodes.PublicacionArticulo.N2PCC);
+
+                await ctx.SaveChangesAsync();
+            }
+
+            foreach (var id in new[] { paInscId, empInscId, artInscId })
+            {
+                using var delReq = CreateAuthorizedRequest(
+                    HttpMethod.Delete,
+                    $"/api/Inscription/{id}",
+                    10,
+                    PermissionCodes.ModalidadesGrado.N3MGPE,
+                    new DeleteInscriptionModalityDto { Reason = "Anulación en cascada multi-modalidad fase avanzada" });
+                var delRes = await _client.SendAsync(delReq);
+                delRes.StatusCode.Should().Be(HttpStatusCode.OK);
+            }
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+                (await ctx.Set<AcademicPractice>().FindAsync(paInscId))!.StatusRegister.Should().BeFalse();
+                (await ctx.Set<Entrepreneurship>().FindAsync(empInscId))!.StatusRegister.Should().BeFalse();
+                (await ctx.Set<ScientificArticle>().FindAsync(artInscId))!.StatusRegister.Should().BeFalse();
+
+                ctx.Set<Document>().Where(d => d.IdInscriptionModality == paInscId || d.IdInscriptionModality == empInscId || d.IdInscriptionModality == artInscId)
+                    .All(d => !d.StatusRegister).Should().BeTrue();
+
+                ctx.Set<TeachingAssignment>().Where(t => t.IdInscriptionModality == paInscId || t.IdInscriptionModality == empInscId)
+                    .All(t => !t.StatusRegister && t.RevocationDate != null).Should().BeTrue();
+
+                ctx.Set<Evaluation>().Single(e => e.EntityType == nameof(ScientificArticle) && e.EntityId == artInscId)
+                    .StatusRegister.Should().BeFalse();
+
+                ctx.Set<UserPermission>().Any(up => up.IdUser == paStudentId && up.StatusRegister).Should().BeFalse();
+                ctx.Set<UserPermission>().Any(up => up.IdUser == empStudentId && up.StatusRegister).Should().BeFalse();
+                ctx.Set<UserPermission>().Any(up => up.IdUser == artStudentId && up.StatusRegister).Should().BeFalse();
+            }
+        }
     }
 }

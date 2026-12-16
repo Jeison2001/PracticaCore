@@ -112,14 +112,16 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
                 await SoftDeleteEntityAsync(doc, now, auditUserId);
             }
 
-            // 4. Desactivar TODAS las TeachingAssignment activas de la inscripción (liberando cupos MaxAssignments)
+            // 4. Desactivar TODAS las TeachingAssignment activas de la inscripción (liberando cupos MaxAssignments sin sobrescribir RevocationDate previa)
             var taRepo = _unitOfWork.GetRepository<TeachingAssignment, int>();
             var activeAssignments = (await taRepo.GetAllAsync(
                 ta => ta.IdInscriptionModality == inscription.Id && ta.StatusRegister)).ToList();
+            var deactivatedTeachingAssignmentsCount = 0;
             foreach (var assignment in activeAssignments)
             {
+                var wasUnrevoked = assignment.RevocationDate == null;
                 assignment.StatusRegister = false;
-                assignment.RevocationDate = now;
+                assignment.RevocationDate ??= now;
                 assignment.UpdatedAt = now;
                 assignment.IdUserUpdatedAt = auditUserId;
                 assignment.OperationRegister = CancelledByInscriptionOperation;
@@ -132,6 +134,9 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
                     x => x.IdUserUpdatedAt,
                     x => x.OperationRegister
                 });
+
+                if (wasUnrevoked)
+                    deactivatedTeachingAssignmentsCount++;
             }
 
             // 5. Desactivar TODAS las Evaluation activas de la inscripción y sus modalidades
@@ -227,7 +232,7 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
                 DeactivatedInitialExtension = deactivatedInitialExtension,
                 DeactivatedExtensionsCount = deactivatedExtensionsCount,
                 DeactivatedDocumentsCount = activeDocs.Count,
-                DeactivatedTeachingAssignmentsCount = activeAssignments.Count,
+                DeactivatedTeachingAssignmentsCount = deactivatedTeachingAssignmentsCount,
                 DeactivatedEvaluationsCount = activeEvaluations.Count,
                 DeactivatedStudentLinksCount = activeStudentLinks.Count,
                 RevokedModalityPermissionsCount = revokedPermissionsCount,
