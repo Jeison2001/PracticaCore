@@ -6,27 +6,46 @@ using Domain.Interfaces.Repositories;
 namespace Application.Features.Shared.Services
 {
     /// <summary>
-    /// Resultado interno de evaluación de elegibilidad para borrado lógico de una inscripción de modalidad.
+    /// Resultado interno de evaluación de elegibilidad e impacto para borrado lógico en cascada
+    /// de una inscripción de modalidad.
     /// </summary>
     public sealed record InscriptionDeletionEvaluation(
         InscriptionDeletionEligibilityDto Eligibility,
         InscriptionModality Inscription,
         Modality? Modality,
         StateInscription? StateInscription,
-        BaseEntity<int>? InitialExtensionEntity,
-        string? InitialExtensionEntityName);
+        IReadOnlyList<BaseEntity<int>> ActiveExtensions);
 
     /// <summary>
-    /// Centraliza las reglas de negocio que determinan cuándo una inscripción de selección de modalidad
-    /// puede ser eliminada (borrado lógico controlado) y cuándo debe bloquearse por avance posterior.
+    /// Evalúa elegibilidad (existencia + StatusRegister activo) y calcula el resumen de impacto
+    /// en cascada para la anulación administrativa (N3MGPE) de una inscripción de modalidad,
+    /// sin restricción de etapa.
     /// </summary>
     public static class InscriptionDeletionGuardService
     {
+        public static readonly HashSet<string> ModalityEvaluationEntityTypes = new(StringComparer.OrdinalIgnoreCase)
+        {
+            nameof(InscriptionModality),
+            nameof(Proposal),
+            nameof(PreliminaryProject),
+            nameof(ProjectFinal),
+            nameof(ProjectPresentation),
+            nameof(AcademicPractice),
+            nameof(CoTerminal),
+            nameof(Seminar),
+            nameof(ScientificArticle),
+            nameof(Entrepreneurship),
+            nameof(AcademicAverage),
+            nameof(SaberPro)
+        };
+
         public static async Task<InscriptionDeletionEvaluation> EvaluateAsync(
             IUnitOfWork unitOfWork,
             int inscriptionModalityId,
             CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             var inscriptionRepo = unitOfWork.GetRepository<InscriptionModality, int>();
             var inscription = await inscriptionRepo.GetByIdAsync(inscriptionModalityId);
             if (inscription == null)
@@ -39,10 +58,6 @@ namespace Application.Features.Shared.Services
                 : null;
 
             var blockingReasons = new List<string>();
-            BaseEntity<int>? initialExtensionEntity = null;
-            string? initialExtensionEntityName = null;
-
-            // 1. Ya inactiva / eliminada
             if (!inscription.StatusRegister)
             {
                 blockingReasons.Add("Esta inscripción ya se encuentra eliminada/inactiva.");
@@ -53,180 +68,146 @@ namespace Application.Features.Shared.Services
                 string.Equals(stateCode, StateInscriptionCodes.Aprobado, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(stateCode, StateInscriptionCodes.NoAplica, StringComparison.OrdinalIgnoreCase);
 
-            // Nota: Los períodos académicos cerrados o anteriores quedan a criterio del administrador
-            // siempre que la inscripción no registre avance real, documentos, docentes ni evaluaciones posteriores.
-
-            // 2. Avance a fase 2 o superior
-            if (stageModality != null && stageModality.StageOrder > 1)
-            {
-                blockingReasons.Add(
-                    $"La inscripción ya avanzó a una fase posterior ('{stageModality.Name}', fase {stageModality.StageOrder}).");
-            }
-
-            // 4. Proyecto de Grado: cualquiera de las 4 fases radicadas bloquea (no se crean automáticamente al aprobar)
-            if (await unitOfWork.GetRepository<Proposal, int>().AnyAsync(x => x.Id == inscriptionModalityId && x.StatusRegister, cancellationToken))
-                blockingReasons.Add("Ya existe una Propuesta de Proyecto de Grado radicada para esta inscripción.");
-
-            if (await unitOfWork.GetRepository<PreliminaryProject, int>().AnyAsync(x => x.Id == inscriptionModalityId && x.StatusRegister, cancellationToken))
-                blockingReasons.Add("Ya existe un Anteproyecto registrado para esta inscripción.");
-
-            if (await unitOfWork.GetRepository<ProjectFinal, int>().AnyAsync(x => x.Id == inscriptionModalityId && x.StatusRegister, cancellationToken))
-                blockingReasons.Add("Ya existe un Proyecto Final registrado para esta inscripción.");
-
-            if (await unitOfWork.GetRepository<ProjectPresentation, int>().AnyAsync(x => x.Id == inscriptionModalityId && x.StatusRegister, cancellationToken))
-                blockingReasons.Add("Ya existe una Sustentación registrada para esta inscripción.");
-
+            var activeExtensions = new List<BaseEntity<int>>();
+            var hasDownstreamProgress = stageModality != null && stageModality.StageOrder > 1;
             var stateStageRepo = unitOfWork.GetRepository<StateStage, int>();
 
-            // 5. Práctica Académica: el esqueleto se crea automáticamente al aprobar; bloquear solo si ya tuvo avance real
+            // Extensiones de Proyecto de Grado
+            var proposal = await unitOfWork.GetRepository<Proposal, int>().GetByIdAsync(inscriptionModalityId);
+            if (proposal != null && proposal.StatusRegister)
+            {
+                activeExtensions.Add(proposal);
+                hasDownstreamProgress = true;
+            }
+
+            var preliminary = await unitOfWork.GetRepository<PreliminaryProject, int>().GetByIdAsync(inscriptionModalityId);
+            if (preliminary != null && preliminary.StatusRegister)
+            {
+                activeExtensions.Add(preliminary);
+                hasDownstreamProgress = true;
+            }
+
+            var projectFinal = await unitOfWork.GetRepository<ProjectFinal, int>().GetByIdAsync(inscriptionModalityId);
+            if (projectFinal != null && projectFinal.StatusRegister)
+            {
+                activeExtensions.Add(projectFinal);
+                hasDownstreamProgress = true;
+            }
+
+            var presentations = (await unitOfWork.GetRepository<ProjectPresentation, int>()
+                .GetAllAsync(p => p.Id == inscriptionModalityId && p.StatusRegister)).ToList();
+            if (presentations.Count > 0)
+            {
+                activeExtensions.AddRange(presentations);
+                hasDownstreamProgress = true;
+            }
+
+            // Práctica Académica
             var practice = await unitOfWork.GetRepository<AcademicPractice, int>().GetByIdAsync(inscriptionModalityId);
             if (practice != null && practice.StatusRegister)
             {
+                activeExtensions.Add(practice);
                 var practiceState = await stateStageRepo.GetByIdAsync(practice.IdStateStage);
                 if (HasAcademicPracticeProgress(practice, practiceState))
-                {
-                    blockingReasons.Add(
-                        "La Práctica Académica ya registra avance o información diligenciada en su fase inicial/posterior.");
-                }
-                else
-                {
-                    initialExtensionEntity = practice;
-                    initialExtensionEntityName = nameof(AcademicPractice);
-                }
+                    hasDownstreamProgress = true;
             }
 
-            // 6. Modalidades menores: sus esqueletos iniciales se crean automáticamente al aprobar/NO_APLICA; bloquear si ya hubo avance real
+            // Modalidades menores / Emprendimiento
             var coTerminal = await unitOfWork.GetRepository<CoTerminal, int>().GetByIdAsync(inscriptionModalityId);
             if (coTerminal != null && coTerminal.StatusRegister)
             {
+                activeExtensions.Add(coTerminal);
                 var state = await stateStageRepo.GetByIdAsync(coTerminal.IdStateStage);
                 if (HasCoTerminalProgress(coTerminal, state))
-                {
-                    blockingReasons.Add("La modalidad Co-Terminal ya registra avance o información diligenciada.");
-                }
-                else
-                {
-                    initialExtensionEntity = coTerminal;
-                    initialExtensionEntityName = nameof(CoTerminal);
-                }
+                    hasDownstreamProgress = true;
             }
 
             var seminar = await unitOfWork.GetRepository<Seminar, int>().GetByIdAsync(inscriptionModalityId);
             if (seminar != null && seminar.StatusRegister)
             {
+                activeExtensions.Add(seminar);
                 var state = await stateStageRepo.GetByIdAsync(seminar.IdStateStage);
                 if (HasSeminarProgress(seminar, state))
-                {
-                    blockingReasons.Add("La modalidad Seminario ya registra avance o información diligenciada.");
-                }
-                else
-                {
-                    initialExtensionEntity = seminar;
-                    initialExtensionEntityName = nameof(Seminar);
-                }
+                    hasDownstreamProgress = true;
             }
 
             var article = await unitOfWork.GetRepository<ScientificArticle, int>().GetByIdAsync(inscriptionModalityId);
             if (article != null && article.StatusRegister)
             {
+                activeExtensions.Add(article);
                 var state = await stateStageRepo.GetByIdAsync(article.IdStateStage);
                 if (HasScientificArticleProgress(article, state))
-                {
-                    blockingReasons.Add("La modalidad Publicación de Artículo ya registra avance o información diligenciada.");
-                }
-                else
-                {
-                    initialExtensionEntity = article;
-                    initialExtensionEntityName = nameof(ScientificArticle);
-                }
+                    hasDownstreamProgress = true;
             }
 
             var avg = await unitOfWork.GetRepository<AcademicAverage, int>().GetByIdAsync(inscriptionModalityId);
             if (avg != null && avg.StatusRegister)
             {
+                activeExtensions.Add(avg);
                 var state = await stateStageRepo.GetByIdAsync(avg.IdStateStage);
                 if (HasAcademicAverageProgress(avg, state))
-                {
-                    blockingReasons.Add("La modalidad Grado por Promedio ya registra avance o información diligenciada.");
-                }
-                else
-                {
-                    initialExtensionEntity = avg;
-                    initialExtensionEntityName = nameof(AcademicAverage);
-                }
+                    hasDownstreamProgress = true;
             }
 
             var saberPro = await unitOfWork.GetRepository<SaberPro, int>().GetByIdAsync(inscriptionModalityId);
             if (saberPro != null && saberPro.StatusRegister)
             {
+                activeExtensions.Add(saberPro);
                 var state = await stateStageRepo.GetByIdAsync(saberPro.IdStateStage);
                 if (HasSaberProProgress(saberPro, state))
-                {
-                    blockingReasons.Add("La modalidad Saber Pro ya registra avance o información diligenciada.");
-                }
-                else
-                {
-                    initialExtensionEntity = saberPro;
-                    initialExtensionEntityName = nameof(SaberPro);
-                }
+                    hasDownstreamProgress = true;
             }
 
             var entrepreneurship = await unitOfWork.GetRepository<Entrepreneurship, int>().GetByIdAsync(inscriptionModalityId);
             if (entrepreneurship != null && entrepreneurship.StatusRegister)
             {
+                activeExtensions.Add(entrepreneurship);
                 var state = await stateStageRepo.GetByIdAsync(entrepreneurship.IdStateStage);
                 if (HasEntrepreneurshipProgress(entrepreneurship, state))
-                {
-                    blockingReasons.Add("La modalidad Emprendimiento ya registra avance o información diligenciada.");
-                }
-                else
-                {
-                    initialExtensionEntity = entrepreneurship;
-                    initialExtensionEntityName = nameof(Entrepreneurship);
-                }
+                    hasDownstreamProgress = true;
             }
 
-            // 7. Documentos activos cargados
-            var activeDocs = (await unitOfWork.GetRepository<Document, int>()
-                .GetAllAsync(d => d.IdInscriptionModality == inscriptionModalityId && d.StatusRegister)).ToList();
-            if (activeDocs.Count > 0)
+            // Documentos activos
+            var activeDocumentsCount = await unitOfWork.GetRepository<Document, int>()
+                .CountAsync(d => d.IdInscriptionModality == inscriptionModalityId && d.StatusRegister, cancellationToken);
+
+            // Asignaciones docentes activas
+            var activeTeachersCount = await unitOfWork.GetRepository<TeachingAssignment, int>()
+                .CountAsync(ta => ta.IdInscriptionModality == inscriptionModalityId && ta.StatusRegister && ta.RevocationDate == null, cancellationToken);
+
+            // Evaluaciones activas vinculadas a la inscripción y sus modalidades
+            var activeEvaluations = (await unitOfWork.GetRepository<Evaluation, int>()
+                .GetAllAsync(e => e.EntityId == inscriptionModalityId && e.StatusRegister))
+                .Where(e => ModalityEvaluationEntityTypes.Contains(e.EntityType))
+                .ToList();
+
+            var activeEvaluationsCount = activeEvaluations.Count;
+            var hasDownstreamEvals = activeEvaluations.Any(e => !string.Equals(e.EntityType, nameof(InscriptionModality), StringComparison.OrdinalIgnoreCase));
+
+            if (activeDocumentsCount > 0 || activeTeachersCount > 0 || hasDownstreamEvals)
             {
-                blockingReasons.Add(
-                    activeDocs.Count == 1
-                        ? "Existe 1 documento activo cargado asociado a esta inscripción."
-                        : $"Existen {activeDocs.Count} documentos activos cargados asociados a esta inscripción.");
+                hasDownstreamProgress = true;
             }
 
-            // 8. Asignaciones docentes activas (no revocadas)
-            var activeTeachers = (await unitOfWork.GetRepository<TeachingAssignment, int>()
-                .GetAllAsync(ta => ta.IdInscriptionModality == inscriptionModalityId && ta.StatusRegister && ta.RevocationDate == null)).ToList();
-            if (activeTeachers.Count > 0)
-            {
-                blockingReasons.Add(
-                    activeTeachers.Count == 1
-                        ? "Existe 1 asignación docente activa (director, jurado o asesor) vinculada a esta inscripción."
-                        : $"Existen {activeTeachers.Count} asignaciones docentes activas vinculadas a esta inscripción.");
-            }
-
-            // 9. Evaluaciones/observaciones activas en fases posteriores (excluye las observaciones propias de InscriptionModality)
-            var downstreamEvals = (await unitOfWork.GetRepository<Evaluation, int>()
-                .GetAllAsync(e => e.EntityId == inscriptionModalityId
-                                  && e.StatusRegister
-                                  && e.EntityType != nameof(InscriptionModality))).ToList();
-            if (downstreamEvals.Count > 0)
-            {
-                blockingReasons.Add(
-                    "Ya existen evaluaciones o historial de revisión registrados en fases posteriores de la modalidad.");
-            }
+            // Estudiantes activos vinculados
+            var activeStudentsCount = await unitOfWork.GetRepository<UserInscriptionModality, int>()
+                .CountAsync(uim => uim.IdInscriptionModality == inscriptionModalityId && uim.StatusRegister, cancellationToken);
 
             var canDelete = blockingReasons.Count == 0;
             var eligibility = new InscriptionDeletionEligibilityDto
             {
                 InscriptionModalityId = inscriptionModalityId,
                 CanDelete = canDelete,
-                WillRevokeModalityPermissions = canDelete && isApprovedOrAutoApplied && modality != null &&
-                    PermissionAssignmentService.GetInitialStudentPermissionsForModality(modality.Code).Length > 0,
-                WillDeactivateInitialExtension = canDelete && initialExtensionEntity != null,
+                WillRevokeModalityPermissions = canDelete && modality != null &&
+                    (isApprovedOrAutoApplied || inscription.IdStageModality.HasValue) &&
+                    PermissionAssignmentService.GetAllStudentPermissionsForModality(modality.Code).Length > 0,
+                WillDeactivateInitialExtension = canDelete && activeExtensions.Count > 0,
+                CurrentStageName = stageModality?.Name,
+                HasDownstreamProgress = hasDownstreamProgress,
+                ActiveDocumentsCount = activeDocumentsCount,
+                ActiveTeachersCount = activeTeachersCount,
+                ActiveEvaluationsCount = activeEvaluationsCount,
+                ActiveStudentsCount = activeStudentsCount,
                 BlockingReasons = blockingReasons
             };
 
@@ -235,8 +216,7 @@ namespace Application.Features.Shared.Services
                 inscription,
                 modality,
                 stateInscription,
-                initialExtensionEntity,
-                initialExtensionEntityName);
+                activeExtensions);
         }
 
         private static bool HasAcademicPracticeProgress(AcademicPractice ap, StateStage? state) =>

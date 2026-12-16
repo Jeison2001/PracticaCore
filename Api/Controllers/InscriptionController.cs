@@ -32,7 +32,8 @@ namespace Api.Controllers
         [RequirePermission(
             PermissionCodes.ModalidadesGrado.N3MGPG,
             PermissionCodes.ModalidadesGrado.N3MGPR,
-            PermissionCodes.ModalidadesGrado.N3MGPE)]
+            PermissionCodes.ModalidadesGrado.N3MGPE,
+            PermissionCodes.ModalidadesGrado.N3MGPI)]
         [HttpGet]
         public async Task<IActionResult> GetAll([FromQuery] PaginatedRequest request)
         {
@@ -56,7 +57,8 @@ namespace Api.Controllers
             PermissionCodes.ModalidadesGrado.N2MGC,
             PermissionCodes.ModalidadesGrado.N3MGPG,
             PermissionCodes.ModalidadesGrado.N3MGPR,
-            PermissionCodes.ModalidadesGrado.N3MGPE)]
+            PermissionCodes.ModalidadesGrado.N3MGPE,
+            PermissionCodes.ModalidadesGrado.N3MGPI)]
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
@@ -67,7 +69,8 @@ namespace Api.Controllers
                     ct,
                     PermissionCodes.ModalidadesGrado.N3MGPG,
                     PermissionCodes.ModalidadesGrado.N3MGPR,
-                    PermissionCodes.ModalidadesGrado.N3MGPE))
+                    PermissionCodes.ModalidadesGrado.N3MGPE,
+                    PermissionCodes.ModalidadesGrado.N3MGPI))
             {
                 return Forbid();
             }
@@ -84,7 +87,8 @@ namespace Api.Controllers
                     id,
                     PermissionCodes.ModalidadesGrado.N3MGPR,
                     PermissionCodes.ModalidadesGrado.N3MGPG,
-                    PermissionCodes.ModalidadesGrado.N3MGPE))
+                    PermissionCodes.ModalidadesGrado.N3MGPE,
+                    PermissionCodes.ModalidadesGrado.N3MGPI))
             {
                 return Forbid();
             }
@@ -169,6 +173,40 @@ namespace Api.Controllers
                 Success = true,
                 Data = result,
                 Messages = new List<string> { "Registro de selección de modalidad eliminado (borrado lógico) exitosamente." }
+            });
+        }
+
+        [RequirePermission(PermissionCodes.ModalidadesGrado.N3MGPI)]
+        [HttpPost("{id}/students")]
+        public async Task<IActionResult> AddStudent(int id, [FromBody] AddStudentToInscriptionDto dto)
+        {
+            var ct = HttpContext?.RequestAborted ?? CancellationToken.None;
+            var result = await _mediator.Send(
+                new AddStudentToInscriptionCommand(id, dto, User.GetCurrentUserInfo()),
+                ct);
+
+            return Ok(new ApiResponse<InscriptionWithStudentsResponseDto>
+            {
+                Success = true,
+                Data = result,
+                Messages = new List<string> { "Integrante agregado a la inscripción exitosamente." }
+            });
+        }
+
+        [RequirePermission(PermissionCodes.ModalidadesGrado.N3MGPI)]
+        [HttpDelete("{id}/students/{userId}")]
+        public async Task<IActionResult> RemoveStudent(int id, int userId)
+        {
+            var ct = HttpContext?.RequestAborted ?? CancellationToken.None;
+            var result = await _mediator.Send(
+                new RemoveStudentFromInscriptionCommand(id, userId, User.GetCurrentUserInfo()),
+                ct);
+
+            return Ok(new ApiResponse<InscriptionWithStudentsResponseDto>
+            {
+                Success = true,
+                Data = result,
+                Messages = new List<string> { "Integrante retirado de la inscripción exitosamente." }
             });
         }
 

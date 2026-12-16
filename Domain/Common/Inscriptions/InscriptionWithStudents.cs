@@ -15,6 +15,8 @@ namespace Domain.Common.Inscriptions
         public string? StateInscriptionCode { get; set; }
         public string? StageModalityName { get; set; }
         public int? StageOrder { get; set; }
+        public int MaxStudents { get; set; } = 1;
+        public int? MaxSpecificObjectives { get; set; }
         /// <summary>Estudiantes de la inscripción, con su navegación User cargada.</summary>
         public required List<UserInscriptionModality> Students { get; set; }
     }

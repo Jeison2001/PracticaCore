@@ -66,6 +66,40 @@ namespace Application.Features.Shared.Services
                 ],
             };
 
+        private static readonly string[] PgStage2Permissions =
+        [
+            PermissionCodes.ProyectoGrado.N2PGA,
+            PermissionCodes.ProyectoGrado.N3PGRA,
+            PermissionCodes.ProyectoGrado.N3PGCA,
+        ];
+
+        private static readonly string[] PgStage3Permissions =
+        [
+            PermissionCodes.ProyectoGrado.N2PGPR,
+            PermissionCodes.ProyectoGrado.N3PGRPR,
+            PermissionCodes.ProyectoGrado.N3PGCPR,
+        ];
+
+        private static readonly string[] PgStage4Permissions =
+        [
+            PermissionCodes.ProyectoGrado.N2PGSU,
+            PermissionCodes.ProyectoGrado.N3PGCSU,
+        ];
+
+        private static readonly string[] PaStage2Permissions =
+        [
+            PermissionCodes.PracticaAcademica.N2PAF1,
+            PermissionCodes.PracticaAcademica.N3PAF1R,
+            PermissionCodes.PracticaAcademica.N3PAF1C,
+        ];
+
+        private static readonly string[] PaStage3Permissions =
+        [
+            PermissionCodes.PracticaAcademica.N2PAF2,
+            PermissionCodes.PracticaAcademica.N3PAF2R,
+            PermissionCodes.PracticaAcademica.N3PAF2C,
+        ];
+
         public static string[] GetInitialStudentPermissionsForModality(string? modalityCode)
         {
             if (string.IsNullOrWhiteSpace(modalityCode))
@@ -74,6 +108,104 @@ namespace Application.Features.Shared.Services
             return InitialStudentPermissionsByModality.TryGetValue(modalityCode.Trim(), out var codes)
                 ? codes
                 : [];
+        }
+
+        /// <summary>
+        /// Retorna TODOS los permisos progresivos de todas las fases de una modalidad
+        /// (para revocación completa al anular una inscripción o retirar un estudiante).
+        /// </summary>
+        public static string[] GetAllStudentPermissionsForModality(string? modalityCode)
+        {
+            if (string.IsNullOrWhiteSpace(modalityCode))
+                return [];
+
+            var normalized = modalityCode.Trim();
+            if (string.Equals(normalized, ModalityCodes.ProyectoGrado, StringComparison.OrdinalIgnoreCase))
+            {
+                return GetInitialStudentPermissionsForModality(normalized)
+                    .Concat(PgStage2Permissions)
+                    .Concat(PgStage3Permissions)
+                    .Concat(PgStage4Permissions)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
+
+            if (string.Equals(normalized, ModalityCodes.PracticaAcademica, StringComparison.OrdinalIgnoreCase))
+            {
+                return GetInitialStudentPermissionsForModality(normalized)
+                    .Concat(PaStage2Permissions)
+                    .Concat(PaStage3Permissions)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
+
+            return GetInitialStudentPermissionsForModality(normalized);
+        }
+
+        /// <summary>
+        /// Retorna los permisos progresivos acumulados hasta la fase actual de la modalidad
+        /// (para sincronizar permisos al agregar un estudiante a una inscripción ya en curso).
+        /// </summary>
+        public static string[] GetAccumulatedStudentPermissionsUpToStage(
+            string? modalityCode,
+            int? stageOrder,
+            string? stageCode = null)
+        {
+            if (string.IsNullOrWhiteSpace(modalityCode))
+                return [];
+
+            var normalized = modalityCode.Trim();
+            var effectiveOrder = ResolveEffectiveStageOrder(normalized, stageOrder, stageCode);
+
+            if (string.Equals(normalized, ModalityCodes.ProyectoGrado, StringComparison.OrdinalIgnoreCase))
+            {
+                var result = new List<string>(GetInitialStudentPermissionsForModality(normalized));
+                if (effectiveOrder >= 2) result.AddRange(PgStage2Permissions);
+                if (effectiveOrder >= 3) result.AddRange(PgStage3Permissions);
+                if (effectiveOrder >= 4) result.AddRange(PgStage4Permissions);
+                return result.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            }
+
+            if (string.Equals(normalized, ModalityCodes.PracticaAcademica, StringComparison.OrdinalIgnoreCase))
+            {
+                var result = new List<string>(GetInitialStudentPermissionsForModality(normalized));
+                if (effectiveOrder >= 2) result.AddRange(PaStage2Permissions);
+                if (effectiveOrder >= 3) result.AddRange(PaStage3Permissions);
+                return result.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            }
+
+            return GetInitialStudentPermissionsForModality(normalized);
+        }
+
+        private static int ResolveEffectiveStageOrder(string modalityCode, int? stageOrder, string? stageCode)
+        {
+            if (!string.IsNullOrWhiteSpace(stageCode))
+            {
+                var trimmedCode = stageCode.Trim();
+                if (string.Equals(modalityCode, ModalityCodes.ProyectoGrado, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.Equals(trimmedCode, StageModalityCodes.PgFaseSustentacion, StringComparison.OrdinalIgnoreCase))
+                        return 4;
+                    if (string.Equals(trimmedCode, StageModalityCodes.PgFaseProyectoInforme, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(trimmedCode, StageModalityCodes.PgFaseProyecto, StringComparison.OrdinalIgnoreCase))
+                        return 3;
+                    if (string.Equals(trimmedCode, StageModalityCodes.PgFaseAnteproyecto, StringComparison.OrdinalIgnoreCase))
+                        return 2;
+                    if (string.Equals(trimmedCode, StageModalityCodes.PgFasePropuesta, StringComparison.OrdinalIgnoreCase))
+                        return 1;
+                }
+                else if (string.Equals(modalityCode, ModalityCodes.PracticaAcademica, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.Equals(trimmedCode, StageModalityCodes.PaFaseEvaluacion, StringComparison.OrdinalIgnoreCase))
+                        return 3;
+                    if (string.Equals(trimmedCode, StageModalityCodes.PaFaseDesarrollo, StringComparison.OrdinalIgnoreCase))
+                        return 2;
+                    if (string.Equals(trimmedCode, StageModalityCodes.PaFaseInscripcion, StringComparison.OrdinalIgnoreCase))
+                        return 1;
+                }
+            }
+
+            return stageOrder is > 0 ? stageOrder.Value : 1;
         }
 
         public static async Task AssignPermissionsToInscriptionUsersAsync(
@@ -88,8 +220,6 @@ namespace Application.Features.Shared.Services
             cancellationToken.ThrowIfCancellationRequested();
 
             var userInscriptionModalityRepo = unitOfWork.GetRepository<UserInscriptionModality, int>();
-            var permissionRepo = unitOfWork.GetRepository<Permission, int>();
-            var userPermissionRepo = unitOfWork.GetRepository<UserPermission, int>();
 
             // 1. Obtener los usuarios vinculados y confirmados en la inscripción
             var userIds = (await userInscriptionModalityRepo.GetAllAsync(
@@ -98,18 +228,35 @@ namespace Application.Features.Shared.Services
                 .Distinct()
                 .ToList();
 
-            if (userIds.Count == 0) return;
+            await AssignPermissionsToUsersAsync(unitOfWork, userIds, permissionCodes, triggeredByUserId, cancellationToken);
+        }
 
-            // 2. Resolver permisos activos solicitados junto con sus ancestros activos
+        public static async Task AssignPermissionsToUsersAsync(
+            IUnitOfWork unitOfWork,
+            IReadOnlyCollection<int> userIds,
+            string[] permissionCodes,
+            int? triggeredByUserId,
+            CancellationToken cancellationToken = default)
+        {
+            if (userIds == null || userIds.Count == 0 || permissionCodes == null || permissionCodes.Length == 0)
+                return;
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var distinctUserIds = userIds.Distinct().ToList();
+            var permissionRepo = unitOfWork.GetRepository<Permission, int>();
+            var userPermissionRepo = unitOfWork.GetRepository<UserPermission, int>();
+
+            // 1. Resolver permisos activos solicitados junto con sus ancestros activos
             var activePermissions = (await permissionRepo.GetAllAsync(p => p.StatusRegister)).ToList();
             var resolvedPermissions = PermissionTreeHelper.ResolveActiveWithAncestors(activePermissions, permissionCodes);
             if (resolvedPermissions.Count == 0) return;
 
             var resolvedPermissionIds = resolvedPermissions.Select(p => p.Id).ToList();
 
-            // 3. Cargar en lote los UserPermission existentes para evitar consultas N+1
+            // 2. Cargar en lote los UserPermission existentes para evitar consultas N+1
             var existingUserPermissions = (await userPermissionRepo.GetAllAsync(
-                    up => userIds.Contains(up.IdUser) && resolvedPermissionIds.Contains(up.IdPermission)))
+                    up => distinctUserIds.Contains(up.IdUser) && resolvedPermissionIds.Contains(up.IdPermission)))
                 .GroupBy(up => (up.IdUser, up.IdPermission))
                 .ToDictionary(g => g.Key, g => g.First());
 
@@ -117,7 +264,7 @@ namespace Application.Features.Shared.Services
             var auditUserId = triggeredByUserId is > 0 ? triggeredByUserId : null;
             var toAdd = new List<UserPermission>();
 
-            foreach (var userId in userIds)
+            foreach (var userId in distinctUserIds)
             {
                 foreach (var permId in resolvedPermissionIds)
                 {
@@ -151,9 +298,9 @@ namespace Application.Features.Shared.Services
         }
 
         /// <summary>
-        /// Revoca (StatusRegister = false) los permisos progresivos iniciales de una modalidad para los usuarios
-        /// indicados, preservando siempre cualquier permiso respaldado por un rol activo del usuario o por otra
-        /// inscripción activa de la misma modalidad.
+        /// Revoca (StatusRegister = false) TODOS los permisos progresivos de todas las fases de una modalidad
+        /// para los usuarios indicados, preservando siempre cualquier permiso respaldado por un rol activo
+        /// del usuario o por otra inscripción activa de la misma modalidad.
         /// </summary>
         public static async Task<int> RevokeModalityPermissionsIfUnusedAsync(
             IUnitOfWork unitOfWork,
@@ -167,7 +314,7 @@ namespace Application.Features.Shared.Services
             if (userIds == null || userIds.Count == 0)
                 return 0;
 
-            var permissionCodes = GetInitialStudentPermissionsForModality(modalityCode);
+            var permissionCodes = GetAllStudentPermissionsForModality(modalityCode);
             if (permissionCodes.Length == 0)
                 return 0;
 
@@ -194,11 +341,17 @@ namespace Application.Features.Shared.Services
             if (otherLinks.Count > 0)
             {
                 var otherInscriptionIds = otherLinks.Select(x => x.IdInscriptionModality).Distinct().ToList();
+                var rejectedStateIds = (await unitOfWork.GetRepository<StateInscription, int>()
+                    .GetAllAsync(s => s.IsRejectionState || s.Code == StateInscriptionCodes.Rechazado))
+                    .Select(s => s.Id)
+                    .ToHashSet();
+
                 var otherActiveSameModalityIds = (await unitOfWork.GetRepository<InscriptionModality, int>()
                     .GetAllAsync(im => otherInscriptionIds.Contains(im.Id)
                                        && im.IdModality == modalityId
                                        && im.StatusRegister
-                                       && !im.IsFinalRejection))
+                                       && !im.IsFinalRejection
+                                       && !rejectedStateIds.Contains(im.IdStateInscription)))
                     .Select(im => im.Id)
                     .ToHashSet();
 

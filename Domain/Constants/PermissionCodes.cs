@@ -47,6 +47,7 @@ namespace Domain.Constants
             public const string N3MGPG = "N3MGPG";
             public const string N3MGPR = "N3MGPR";
             public const string N3MGPE = "N3MGPE";
+            public const string N3MGPI = "N3MGPI";
         }
 
         // ---------- Práctica Académica ----------

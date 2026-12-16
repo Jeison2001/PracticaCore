@@ -14,10 +14,10 @@ using Microsoft.Extensions.Logging;
 namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
 {
     /// <summary>
-    /// Ejecuta el borrado lógico controlado (anulación atómica) de una inscripción de modalidad
-    /// cuando no registra avance en fases posteriores ni documentos/docentes/evaluaciones dependientes.
-    /// Desactiva también el registro esqueleto inicial de modalidad (si existe sin avance),
-    /// los vínculos de estudiantes y revoca de forma segura los permisos progresivos otorgados por esa modalidad.
+    /// Ejecuta el borrado lógico controlado (anulación atómica en cascada sin restricción de etapa)
+    /// de una inscripción de modalidad: desactiva todas las extensiones activas, documentos,
+    /// asignaciones docentes (liberando cupos MaxAssignments), evaluaciones, vínculos de estudiantes,
+    /// revoca todos los permisos progresivos multifase de la modalidad y registra trazabilidad en Evaluation.
     /// </summary>
     public class DeleteInscriptionModalityCommandHandler
         : IRequestHandler<DeleteInscriptionModalityCommand, DeleteInscriptionModalityResponseDto>
@@ -89,25 +89,63 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
             var activeStudentLinks = (await uimRepo.GetAllAsync(
                 uim => uim.IdInscriptionModality == inscription.Id && uim.StatusRegister)).ToList();
 
-            var confirmedUserIds = activeStudentLinks
-                .Where(x => x.IsConfirmed)
+            var studentUserIds = activeStudentLinks
                 .Select(x => x.IdUser)
                 .Distinct()
                 .ToList();
 
-            // 2. Desactivar registro esqueleto inicial de la modalidad (si se creó automáticamente sin avance)
-            var deactivatedInitialExtension = false;
-            if (evaluation.InitialExtensionEntity != null)
+            // 2. Desactivar TODAS las extensiones activas vinculadas a inscription.Id
+            var deactivatedExtensionsCount = 0;
+            foreach (var extension in evaluation.ActiveExtensions)
             {
-                await DeactivateInitialExtensionAsync(
-                    evaluation.InitialExtensionEntity,
-                    now,
-                    auditUserId,
-                    cancellationToken);
-                deactivatedInitialExtension = true;
+                await DeactivateExtensionAsync(extension, now, auditUserId, cancellationToken);
+                deactivatedExtensionsCount++;
+            }
+            var deactivatedInitialExtension = deactivatedExtensionsCount > 0;
+
+            // 3. Desactivar TODOS los Document activos de la inscripción
+            var docRepo = _unitOfWork.GetRepository<Document, int>();
+            var activeDocs = (await docRepo.GetAllAsync(
+                d => d.IdInscriptionModality == inscription.Id && d.StatusRegister)).ToList();
+            foreach (var doc in activeDocs)
+            {
+                await SoftDeleteEntityAsync(doc, now, auditUserId);
             }
 
-            // 3. Desactivar vínculos estudiante-inscripción con marca auditable diferenciada de REJECTED_BY_COSTUDENT
+            // 4. Desactivar TODAS las TeachingAssignment activas de la inscripción (liberando cupos MaxAssignments)
+            var taRepo = _unitOfWork.GetRepository<TeachingAssignment, int>();
+            var activeAssignments = (await taRepo.GetAllAsync(
+                ta => ta.IdInscriptionModality == inscription.Id && ta.StatusRegister)).ToList();
+            foreach (var assignment in activeAssignments)
+            {
+                assignment.StatusRegister = false;
+                assignment.RevocationDate = now;
+                assignment.UpdatedAt = now;
+                assignment.IdUserUpdatedAt = auditUserId;
+                assignment.OperationRegister = CancelledByInscriptionOperation;
+
+                await taRepo.UpdatePartialAsync(assignment, new Expression<Func<TeachingAssignment, object?>>[]
+                {
+                    x => x.StatusRegister,
+                    x => x.RevocationDate,
+                    x => x.UpdatedAt,
+                    x => x.IdUserUpdatedAt,
+                    x => x.OperationRegister
+                });
+            }
+
+            // 5. Desactivar TODAS las Evaluation activas de la inscripción y sus modalidades
+            var evalRepo = _unitOfWork.GetRepository<Evaluation, int>();
+            var activeEvaluations = (await evalRepo.GetAllAsync(
+                e => e.EntityId == inscription.Id && e.StatusRegister))
+                .Where(e => InscriptionDeletionGuardService.ModalityEvaluationEntityTypes.Contains(e.EntityType))
+                .ToList();
+            foreach (var eval in activeEvaluations)
+            {
+                await SoftDeleteEntityAsync(eval, now, auditUserId);
+            }
+
+            // 6. Desactivar vínculos estudiante-inscripción con marca auditable diferenciada de REJECTED_BY_COSTUDENT
             foreach (var link in activeStudentLinks)
             {
                 link.StatusRegister = false;
@@ -124,7 +162,7 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
                 });
             }
 
-            // 4. Desactivar la InscriptionModality
+            // 7. Desactivar la InscriptionModality
             var fullOperation = $"{AdminCancelledPrefix}{trimmedReason}";
             inscription.StatusRegister = false;
             inscription.UpdatedAt = now;
@@ -143,30 +181,28 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
                     x => x.OperationRegister
                 });
 
-            // 5. Revocar permisos progresivos de la modalidad (solo si aplican y no vienen de un rol ni de otra inscripción activa)
+            // 8. Revocar TODOS los permisos progresivos multifase de la modalidad (si no vienen de rol ni otra inscripción activa)
             var revokedPermissionsCount = 0;
-            if (evaluation.Eligibility.WillRevokeModalityPermissions &&
-                evaluation.Modality != null &&
-                confirmedUserIds.Count > 0)
+            if (evaluation.Modality != null && studentUserIds.Count > 0)
             {
                 revokedPermissionsCount = await PermissionAssignmentService.RevokeModalityPermissionsIfUnusedAsync(
                     _unitOfWork,
                     inscription.Id,
                     evaluation.Modality.Id,
                     evaluation.Modality.Code,
-                    confirmedUserIds,
+                    studentUserIds,
                     auditUserId,
                     cancellationToken);
             }
 
-            // 6. Registrar trazabilidad completa en historial de observaciones (Evaluation)
+            // 9. Registrar trazabilidad completa en historial de observaciones (Evaluation)
             await ObservationHistoryHelper.CreateAsync(
                 _unitOfWork,
                 entityType: nameof(InscriptionModality),
                 entityId: inscription.Id,
                 evaluatorId: adminUserId,
                 evaluationTypeCode: EvaluationTypeCodes.InscriptionModality,
-                observations: $"Inscripción eliminada (borrado lógico) por administrador. Motivo: {trimmedReason}",
+                observations: $"Inscripción eliminada (borrado lógico en cascada) por administrador. Motivo: {trimmedReason}",
                 cancellationToken: cancellationToken,
                 result: "ANULADO",
                 requireAuditPersistence: true);
@@ -175,10 +211,13 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
             await tx.CommitAsync(cancellationToken);
 
             _logger.LogInformation(
-                "InscriptionModality Id={Id} soft-deleted by UserId={UserId}. DeactivatedExtension={Ext}, DeactivatedStudents={Students}, RevokedPermissions={Perms}",
+                "InscriptionModality Id={Id} cascade soft-deleted by UserId={UserId}. Extensions={Ext}, Docs={Docs}, Teachers={Teachers}, Evals={Evals}, Students={Students}, RevokedPermissions={Perms}",
                 inscription.Id,
                 auditUserId,
-                deactivatedInitialExtension,
+                deactivatedExtensionsCount,
+                activeDocs.Count,
+                activeAssignments.Count,
+                activeEvaluations.Count,
                 activeStudentLinks.Count,
                 revokedPermissionsCount);
 
@@ -186,13 +225,17 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
             {
                 InscriptionModalityId = inscription.Id,
                 DeactivatedInitialExtension = deactivatedInitialExtension,
+                DeactivatedExtensionsCount = deactivatedExtensionsCount,
+                DeactivatedDocumentsCount = activeDocs.Count,
+                DeactivatedTeachingAssignmentsCount = activeAssignments.Count,
+                DeactivatedEvaluationsCount = activeEvaluations.Count,
                 DeactivatedStudentLinksCount = activeStudentLinks.Count,
                 RevokedModalityPermissionsCount = revokedPermissionsCount,
                 Reason = trimmedReason
             };
         }
 
-        private async Task DeactivateInitialExtensionAsync(
+        private async Task DeactivateExtensionAsync(
             BaseEntity<int> extensionEntity,
             DateTimeOffset now,
             int? auditUserId,
@@ -202,6 +245,18 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
 
             switch (extensionEntity)
             {
+                case Proposal p:
+                    await SoftDeleteEntityAsync(p, now, auditUserId);
+                    break;
+                case PreliminaryProject pp:
+                    await SoftDeleteEntityAsync(pp, now, auditUserId);
+                    break;
+                case ProjectFinal pf:
+                    await SoftDeleteEntityAsync(pf, now, auditUserId);
+                    break;
+                case ProjectPresentation pres:
+                    await SoftDeleteEntityAsync(pres, now, auditUserId);
+                    break;
                 case AcademicPractice ap:
                     await SoftDeleteEntityAsync(ap, now, auditUserId);
                     break;
