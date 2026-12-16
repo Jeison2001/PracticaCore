@@ -98,6 +98,17 @@ namespace Application.Shared.Commands.TeachingAssignments.Handlers
 
                     if (!isActiveMember)
                         throw new ForbiddenAccessException("Solo los estudiantes activos de la inscripción pueden sugerir docentes.");
+
+                    if (string.Equals(type.Code?.Trim(), "ASESOR", StringComparison.OrdinalIgnoreCase) && parentInscription != null)
+                    {
+                        var modality = await _unitOfWork.GetRepository<Modality, int>().GetByIdAsync(parentInscription.IdModality);
+                        if (modality != null &&
+                            string.Equals(modality.Code, ModalityCodes.ProyectoGrado, StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidOperationException(
+                                "En Proyecto de Grado los estudiantes solo pueden preseleccionar Director o Co-Director; el Asesor es asignado por el comité.");
+                        }
+                    }
                 }
 
                 if (string.Equals(type.Code, TeachingAssignmentEvaluationHelper.JuradoEvaluadorCode, StringComparison.OrdinalIgnoreCase))

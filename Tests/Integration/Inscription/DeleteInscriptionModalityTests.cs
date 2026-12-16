@@ -697,56 +697,93 @@ namespace Tests.Integration.Inscription
         }
 
         [Fact]
-        public async Task DeleteInscription_WithProposalDocumentTeacherOrProgress_IsBlocked_WhileClosedPeriodWithoutProgressIsAllowed()
+        public async Task DeleteInscription_WithDownstreamProgressExtensionsDocsTeachersAndMultiPhasePerms_CascadeSoftDeletesAtomically()
         {
             var seed = await SeedBaseGraphAsync();
-            int withProposalId;
-            int withPracticeProgressId;
-            int withDocAndTeacherId;
+            int pgAdvancedId;
             int closedPeriodApprovedId;
-            int withDownstreamEvalId;
 
             using (var scope = _factory.Services.CreateScope())
             {
                 var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-                var imProposal = new InscriptionModality { IdModality = seed.PgModalityId, IdStateInscription = seed.ApprovedStateId, IdAcademicPeriod = seed.ActivePeriodId, IdStageModality = seed.PgStage1Id, StatusRegister = true };
-                var imPracticeAdv = new InscriptionModality { IdModality = seed.PaModalityId, IdStateInscription = seed.ApprovedStateId, IdAcademicPeriod = seed.ActivePeriodId, IdStageModality = seed.PaStage1Id, StatusRegister = true };
-                var imDocTeacher = new InscriptionModality { IdModality = seed.PgModalityId, IdStateInscription = seed.ApprovedStateId, IdAcademicPeriod = seed.ActivePeriodId, IdStageModality = seed.PgStage1Id, StatusRegister = true };
-                var imClosed = new InscriptionModality { IdModality = seed.PgModalityId, IdStateInscription = seed.ApprovedStateId, IdAcademicPeriod = seed.ClosedPeriodId, IdStageModality = seed.PgStage1Id, StatusRegister = true };
-                var imEval = new InscriptionModality { IdModality = seed.SpModalityId, IdStateInscription = seed.NoAplicaStateId, IdAcademicPeriod = seed.ActivePeriodId, IdStageModality = seed.SpStage1Id, StatusRegister = true };
-                ctx.Set<InscriptionModality>().AddRange(imProposal, imPracticeAdv, imDocTeacher, imClosed, imEval);
+                EnsurePermissions(ctx,
+                    PermissionCodes.ProyectoGrado.N2PGA,
+                    PermissionCodes.ProyectoGrado.N3PGRA,
+                    PermissionCodes.ProyectoGrado.N3PGCA,
+                    PermissionCodes.ProyectoGrado.N2PGPR,
+                    PermissionCodes.ProyectoGrado.N3PGRPR,
+                    PermissionCodes.ProyectoGrado.N3PGCPR,
+                    PermissionCodes.ProyectoGrado.N2PGSU,
+                    PermissionCodes.ProyectoGrado.N3PGCSU);
                 await ctx.SaveChangesAsync();
 
-                withProposalId = imProposal.Id;
-                withPracticeProgressId = imPracticeAdv.Id;
-                withDocAndTeacherId = imDocTeacher.Id;
+                var imAdvanced = new InscriptionModality
+                {
+                    IdModality = seed.PgModalityId,
+                    IdStateInscription = seed.ApprovedStateId,
+                    IdAcademicPeriod = seed.ActivePeriodId,
+                    IdStageModality = seed.PgStage2Id,
+                    StatusRegister = true
+                };
+                var imClosed = new InscriptionModality
+                {
+                    IdModality = seed.PgModalityId,
+                    IdStateInscription = seed.ApprovedStateId,
+                    IdAcademicPeriod = seed.ClosedPeriodId,
+                    IdStageModality = seed.PgStage1Id,
+                    StatusRegister = true
+                };
+                ctx.Set<InscriptionModality>().AddRange(imAdvanced, imClosed);
+                await ctx.SaveChangesAsync();
+
+                pgAdvancedId = imAdvanced.Id;
                 closedPeriodApprovedId = imClosed.Id;
-                withDownstreamEvalId = imEval.Id;
+
+                ctx.Set<UserInscriptionModality>().Add(new UserInscriptionModality
+                {
+                    IdInscriptionModality = pgAdvancedId,
+                    IdUser = seed.StudentId,
+                    IsConfirmed = true,
+                    StatusRegister = true
+                });
 
                 ctx.Set<Proposal>().Add(new Proposal
                 {
-                    Id = withProposalId,
+                    Id = pgAdvancedId,
                     Title = "Sistema IA",
                     IdStateStage = seed.PaInitialStateStageId,
                     StatusRegister = true
                 });
 
-                ctx.Set<AcademicPractice>().Add(new AcademicPractice
+                ctx.Set<PreliminaryProject>().Add(new PreliminaryProject
                 {
-                    Id = withPracticeProgressId,
+                    Id = pgAdvancedId,
                     IdStateStage = seed.PaAdvancedStateStageId,
-                    Title = "Práctica Empresa X",
-                    InstitutionName = "Empresa X",
+                    StatusRegister = true
+                });
+
+                ctx.Set<ProjectFinal>().Add(new ProjectFinal
+                {
+                    Id = pgAdvancedId,
+                    IdStateStage = seed.PaAdvancedStateStageId,
+                    StatusRegister = true
+                });
+
+                ctx.Set<ProjectPresentation>().Add(new ProjectPresentation
+                {
+                    Id = pgAdvancedId,
+                    IdStateStage = seed.PaAdvancedStateStageId,
+                    AttemptNumber = 1,
                     StatusRegister = true
                 });
 
                 ctx.Set<Document>().Add(new Document
                 {
-                    IdInscriptionModality = withDocAndTeacherId,
+                    IdInscriptionModality = pgAdvancedId,
                     IdDocumentType = seed.DocTypeId,
-                    Name = "propuesta.pdf",
-                    OriginalFileName = "propuesta.pdf",
+                    Name = "anteproyecto.pdf",
+                    OriginalFileName = "anteproyecto.pdf",
                     StoredFileName = "guid.pdf",
                     StoragePath = "files/guid.pdf",
                     MimeType = "application/pdf",
@@ -756,7 +793,7 @@ namespace Tests.Integration.Inscription
 
                 ctx.Set<TeachingAssignment>().Add(new TeachingAssignment
                 {
-                    IdInscriptionModality = withDocAndTeacherId,
+                    IdInscriptionModality = pgAdvancedId,
                     IdTeacher = seed.TeacherId,
                     IdTypeTeachingAssignment = seed.TeacherTypeId,
                     IsConfirmed = true,
@@ -765,59 +802,151 @@ namespace Tests.Integration.Inscription
 
                 ctx.Set<Evaluation>().Add(new Evaluation
                 {
-                    EntityType = nameof(SaberPro),
-                    EntityId = withDownstreamEvalId,
+                    EntityType = nameof(Proposal),
+                    EntityId = pgAdvancedId,
                     IdEvaluator = seed.TeacherId,
                     IdEvaluationType = seed.EvalTypeProposalId,
                     Observations = "Revisión de fase posterior",
                     StatusRegister = true
                 });
 
+                // Permisos progresivos PG de todas las fases + permiso base de rol N2MGR
+                var allPgCodes = new[]
+                {
+                    PermissionCodes.ModalidadesGrado.N2MGR,
+                    PermissionCodes.ProyectoGrado.N1PG,
+                    PermissionCodes.ProyectoGrado.N2PGP,
+                    PermissionCodes.ProyectoGrado.N3PGRP,
+                    PermissionCodes.ProyectoGrado.N3PGCP,
+                    PermissionCodes.ProyectoGrado.N2PGA,
+                    PermissionCodes.ProyectoGrado.N3PGRA,
+                    PermissionCodes.ProyectoGrado.N3PGCA,
+                    PermissionCodes.ProyectoGrado.N2PGPR,
+                    PermissionCodes.ProyectoGrado.N3PGRPR,
+                    PermissionCodes.ProyectoGrado.N3PGCPR,
+                    PermissionCodes.ProyectoGrado.N2PGSU,
+                    PermissionCodes.ProyectoGrado.N3PGCSU
+                };
+                var permsToGrant = ctx.Set<Permission>().Where(p => allPgCodes.Contains(p.Code)).ToList();
+                foreach (var p in permsToGrant)
+                {
+                    ctx.Set<UserPermission>().Add(new UserPermission
+                    {
+                        IdUser = seed.StudentId,
+                        IdPermission = p.Id,
+                        StatusRegister = true,
+                        OperationRegister = "Asignado automáticamente por DomainEvent"
+                    });
+                }
+
                 await ctx.SaveChangesAsync();
             }
 
-            async Task<InscriptionDeletionEligibilityDto> CheckBlockedAsync(int id)
+            // 1. Verificar resumen de impacto en deletion-eligibility (permitido sin restricción de etapa)
+            using (var eligReq = CreateAuthorizedRequest(HttpMethod.Get, $"/api/Inscription/{pgAdvancedId}/deletion-eligibility", 10, PermissionCodes.ModalidadesGrado.N3MGPE))
             {
-                using var eligReq = CreateAuthorizedRequest(HttpMethod.Get, $"/api/Inscription/{id}/deletion-eligibility", 10, PermissionCodes.ModalidadesGrado.N3MGPE);
                 var eligRes = await _client.SendAsync(eligReq);
                 eligRes.StatusCode.Should().Be(HttpStatusCode.OK);
                 var elig = (await eligRes.Content.ReadFromJsonAsync<ApiResponse<InscriptionDeletionEligibilityDto>>())!.Data!;
-                elig.CanDelete.Should().BeFalse();
-
-                using var delReq = CreateAuthorizedRequest(HttpMethod.Delete, $"/api/Inscription/{id}", 10, PermissionCodes.ModalidadesGrado.N3MGPE, new DeleteInscriptionModalityDto { Reason = "Intento de eliminación bloqueado" });
-                var delRes = await _client.SendAsync(delReq);
-                delRes.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-                return elig;
+                elig.CanDelete.Should().BeTrue();
+                elig.BlockingReasons.Should().BeEmpty();
+                elig.CurrentStageName.Should().Be("Fase Anteproyecto");
+                elig.HasDownstreamProgress.Should().BeTrue();
+                elig.ActiveDocumentsCount.Should().Be(1);
+                elig.ActiveTeachersCount.Should().Be(1);
+                elig.ActiveEvaluationsCount.Should().Be(1);
+                elig.ActiveStudentsCount.Should().Be(1);
+                elig.WillDeactivateInitialExtension.Should().BeTrue();
+                elig.WillRevokeModalityPermissions.Should().BeTrue();
             }
 
-            (await CheckBlockedAsync(withProposalId)).BlockingReasons.Should().Contain(r => r.Contains("Propuesta"));
-            (await CheckBlockedAsync(withPracticeProgressId)).BlockingReasons.Should().Contain(r => r.Contains("Práctica Académica"));
+            // 2. Ejecutar anulación atómica en cascada
+            using (var delReq = CreateAuthorizedRequest(
+                HttpMethod.Delete,
+                $"/api/Inscription/{pgAdvancedId}",
+                10,
+                PermissionCodes.ModalidadesGrado.N3MGPE,
+                new DeleteInscriptionModalityDto { Reason = "Anulación administrativa en cascada por cambio de modalidad aprobado" }))
+            {
+                var delRes = await _client.SendAsync(delReq);
+                delRes.StatusCode.Should().Be(HttpStatusCode.OK);
+                var delBody = (await delRes.Content.ReadFromJsonAsync<ApiResponse<DeleteInscriptionModalityResponseDto>>())!.Data!;
+                delBody.DeactivatedInitialExtension.Should().BeTrue();
+                delBody.DeactivatedExtensionsCount.Should().Be(4);
+                delBody.DeactivatedDocumentsCount.Should().Be(1);
+                delBody.DeactivatedTeachingAssignmentsCount.Should().Be(1);
+                delBody.DeactivatedEvaluationsCount.Should().Be(1);
+                delBody.DeactivatedStudentLinksCount.Should().Be(1);
+                delBody.RevokedModalityPermissionsCount.Should().Be(12);
+            }
 
-            var docTeacherElig = await CheckBlockedAsync(withDocAndTeacherId);
-            docTeacherElig.BlockingReasons.Should().Contain(r => r.Contains("documento"));
-            docTeacherElig.BlockingReasons.Should().Contain(r => r.Contains("asignación docente"));
+            // 3. Verificar estado final en BD
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                (await ctx.Set<InscriptionModality>().FindAsync(pgAdvancedId))!.StatusRegister.Should().BeFalse();
+                (await ctx.Set<Proposal>().FindAsync(pgAdvancedId))!.StatusRegister.Should().BeFalse();
+                (await ctx.Set<PreliminaryProject>().FindAsync(pgAdvancedId))!.StatusRegister.Should().BeFalse();
+                (await ctx.Set<ProjectFinal>().FindAsync(pgAdvancedId))!.StatusRegister.Should().BeFalse();
+                (await ctx.Set<ProjectPresentation>().FindAsync(pgAdvancedId))!.StatusRegister.Should().BeFalse();
 
-            (await CheckBlockedAsync(withDownstreamEvalId)).BlockingReasons.Should().Contain(r => r.Contains("evaluaciones"));
+                var doc = ctx.Set<Document>().Single(d => d.IdInscriptionModality == pgAdvancedId);
+                doc.StatusRegister.Should().BeFalse();
+                doc.OperationRegister.Should().Be("ANULADO_POR_INSCRIPCION");
 
-            // Período cerrado sin avance posterior: permitido a criterio del director/usuario con N3MGPE
-            using var closedEligReq = CreateAuthorizedRequest(HttpMethod.Get, $"/api/Inscription/{closedPeriodApprovedId}/deletion-eligibility", 10, PermissionCodes.ModalidadesGrado.N3MGPE);
-            var closedEligRes = await _client.SendAsync(closedEligReq);
-            closedEligRes.StatusCode.Should().Be(HttpStatusCode.OK);
-            var closedElig = (await closedEligRes.Content.ReadFromJsonAsync<ApiResponse<InscriptionDeletionEligibilityDto>>())!.Data!;
-            closedElig.CanDelete.Should().BeTrue();
+                var ta = ctx.Set<TeachingAssignment>().Single(t => t.IdInscriptionModality == pgAdvancedId);
+                ta.StatusRegister.Should().BeFalse();
+                ta.RevocationDate.Should().NotBeNull();
+                ta.OperationRegister.Should().Be("ANULADO_POR_INSCRIPCION");
 
-            using var closedDelReq = CreateAuthorizedRequest(HttpMethod.Delete, $"/api/Inscription/{closedPeriodApprovedId}", 10, PermissionCodes.ModalidadesGrado.N3MGPE, new DeleteInscriptionModalityDto { Reason = "Depuración administrativa de período anterior sin avance" });
-            var closedDelRes = await _client.SendAsync(closedDelReq);
-            closedDelRes.StatusCode.Should().Be(HttpStatusCode.OK);
+                var propEval = ctx.Set<Evaluation>().Single(e => e.EntityType == nameof(Proposal) && e.EntityId == pgAdvancedId);
+                propEval.StatusRegister.Should().BeFalse();
 
-            // Verificar que un usuario delegado únicamente con N3MGPE puede listar/consultar inscripciones
-            // pero NO puede revisar/aprobar (PATCH requiere N3MGPR -> 403 Forbidden)
+                ctx.Set<Evaluation>().Any(e =>
+                    e.EntityType == nameof(InscriptionModality) &&
+                    e.EntityId == pgAdvancedId &&
+                    e.Result == "ANULADO" &&
+                    e.StatusRegister).Should().BeTrue();
+
+                var activeStudentPermCodes = (from up in ctx.Set<UserPermission>()
+                                              join p in ctx.Set<Permission>() on up.IdPermission equals p.Id
+                                              where up.IdUser == seed.StudentId && up.StatusRegister
+                                              select p.Code).ToList();
+                activeStudentPermCodes.Should().Contain(PermissionCodes.ModalidadesGrado.N2MGR);
+                activeStudentPermCodes.Should().NotContain(PermissionCodes.ProyectoGrado.N1PG);
+                activeStudentPermCodes.Should().NotContain(PermissionCodes.ProyectoGrado.N2PGA);
+                activeStudentPermCodes.Should().NotContain(PermissionCodes.ProyectoGrado.N2PGPR);
+                activeStudentPermCodes.Should().NotContain(PermissionCodes.ProyectoGrado.N2PGSU);
+            }
+
+            // 4. Intentar eliminar una inscripción ya inactiva -> CanDelete = false y 400 BadRequest
+            using (var alreadyDeletedEligReq = CreateAuthorizedRequest(HttpMethod.Get, $"/api/Inscription/{pgAdvancedId}/deletion-eligibility", 10, PermissionCodes.ModalidadesGrado.N3MGPE))
+            {
+                var res = await _client.SendAsync(alreadyDeletedEligReq);
+                res.StatusCode.Should().Be(HttpStatusCode.OK);
+                var elig = (await res.Content.ReadFromJsonAsync<ApiResponse<InscriptionDeletionEligibilityDto>>())!.Data!;
+                elig.CanDelete.Should().BeFalse();
+                elig.BlockingReasons.Should().Contain(r => r.Contains("eliminada/inactiva"));
+            }
+
+            using (var alreadyDeletedDelReq = CreateAuthorizedRequest(HttpMethod.Delete, $"/api/Inscription/{pgAdvancedId}", 10, PermissionCodes.ModalidadesGrado.N3MGPE, new DeleteInscriptionModalityDto { Reason = "Segundo intento sobre inactiva" }))
+            {
+                (await _client.SendAsync(alreadyDeletedDelReq)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+
+            // 5. Período cerrado: permitido para usuario con N3MGPE
+            using (var closedDelReq = CreateAuthorizedRequest(HttpMethod.Delete, $"/api/Inscription/{closedPeriodApprovedId}", 10, PermissionCodes.ModalidadesGrado.N3MGPE, new DeleteInscriptionModalityDto { Reason = "Depuración administrativa de período anterior" }))
+            {
+                (await _client.SendAsync(closedDelReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+            }
+
+            // 6. Verificar RBAC: N3MGPE puede listar pero NO aprobar/rechazar (PATCH requiere N3MGPR -> 403 Forbidden)
             using var listReq = CreateAuthorizedRequest(HttpMethod.Get, "/api/Inscription?pageNumber=1&pageSize=10", 10, PermissionCodes.ModalidadesGrado.N3MGPE);
             (await _client.SendAsync(listReq)).StatusCode.Should().Be(HttpStatusCode.OK);
 
             using var patchDeniedReq = CreateAuthorizedRequest(
                 HttpMethod.Patch,
-                $"/api/InscriptionModality/{withProposalId}",
+                $"/api/InscriptionModality/{pgAdvancedId}",
                 10,
                 PermissionCodes.ModalidadesGrado.N3MGPE,
                 new { idStateInscription = seed.ApprovedStateId });

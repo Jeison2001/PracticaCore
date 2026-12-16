@@ -1204,5 +1204,166 @@ namespace Tests.Integration.TeachingAssignments
                 activeConfirmedCount.Should().Be(1);
             }
         }
+
+        [Fact]
+        public async Task StudentPreselection_OfAsesor_IsBlockedInProyectoGrado_AndAllowedInEmprendimiento()
+        {
+            int pgInscriptionId;
+            int empInscriptionId;
+            int studentPgId;
+            int studentEmpId;
+            int teacherId;
+            int asesorTypeId;
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+                var idType = context.Set<IdentificationType>().FirstOrDefault(x => x.Code == "CC")
+                    ?? new IdentificationType { Code = "CC", Name = "Cedula", StatusRegister = true };
+                if (idType.Id == 0) context.Set<IdentificationType>().Add(idType);
+
+                var faculty = new Faculty { Code = "ING_AS", Name = "Ingenieria", StatusRegister = true };
+                var program = new AcademicProgram { Code = "SIS_AS", Name = "Sistemas", Faculty = faculty, StatusRegister = true };
+                context.Set<Faculty>().Add(faculty);
+                context.Set<AcademicProgram>().Add(program);
+
+                var pgModality = context.Set<Modality>().FirstOrDefault(x => x.Code == ModalityCodes.ProyectoGrado)
+                    ?? new Modality { Code = ModalityCodes.ProyectoGrado, Name = "Proyecto de Grado", MaxStudents = 2, StatusRegister = true };
+                if (pgModality.Id == 0) context.Set<Modality>().Add(pgModality);
+
+                var empModality = context.Set<Modality>().FirstOrDefault(x => x.Code == ModalityCodes.Emprendimiento)
+                    ?? new Modality { Code = ModalityCodes.Emprendimiento, Name = "Emprendimiento", MaxStudents = 2, StatusRegister = true };
+                if (empModality.Id == 0) context.Set<Modality>().Add(empModality);
+
+                var state = new StateInscription { Code = "APR_AS_" + Guid.NewGuid().ToString("N")[..4], Name = "Aprobado", StatusRegister = true };
+                var period = new AcademicPeriod { Code = "2026-2-AS", StartDate = DateTimeOffset.UtcNow, EndDate = DateTimeOffset.UtcNow.AddMonths(5), StatusRegister = true };
+                var asesorType = context.Set<TypeTeachingAssignment>().FirstOrDefault(x => x.Code == "ASESOR")
+                    ?? new TypeTeachingAssignment { Code = "ASESOR", Name = "Asesor", StatusRegister = true };
+                if (asesorType.Id == 0) context.Set<TypeTeachingAssignment>().Add(asesorType);
+
+                context.Set<StateInscription>().Add(state);
+                context.Set<AcademicPeriod>().Add(period);
+                await context.SaveChangesAsync();
+
+                var suffix = Guid.NewGuid().ToString("N")[..6];
+                var studentPg = new User
+                {
+                    FirstName = "EstPG",
+                    LastName = "Test",
+                    Email = $"estpg.{suffix}@test.com",
+                    Identification = "510" + suffix,
+                    IdIdentificationType = idType.Id,
+                    IdAcademicProgram = program.Id,
+                    StatusRegister = true
+                };
+                var studentEmp = new User
+                {
+                    FirstName = "EstEmp",
+                    LastName = "Test",
+                    Email = $"estemp.{suffix}@test.com",
+                    Identification = "520" + suffix,
+                    IdIdentificationType = idType.Id,
+                    IdAcademicProgram = program.Id,
+                    StatusRegister = true
+                };
+                var teacher = new User
+                {
+                    FirstName = "DocAsesor",
+                    LastName = "Test",
+                    Email = $"docasesor.{suffix}@test.com",
+                    Identification = "530" + suffix,
+                    IdIdentificationType = idType.Id,
+                    IdAcademicProgram = program.Id,
+                    StatusRegister = true
+                };
+                context.Set<User>().AddRange(studentPg, studentEmp, teacher);
+                await context.SaveChangesAsync();
+
+                var pgInsc = new InscriptionModality { IdModality = pgModality.Id, IdStateInscription = state.Id, IdAcademicPeriod = period.Id, StatusRegister = true };
+                var empInsc = new InscriptionModality { IdModality = empModality.Id, IdStateInscription = state.Id, IdAcademicPeriod = period.Id, StatusRegister = true };
+                context.Set<InscriptionModality>().AddRange(pgInsc, empInsc);
+                await context.SaveChangesAsync();
+
+                context.Set<UserInscriptionModality>().AddRange(
+                    new UserInscriptionModality { IdInscriptionModality = pgInsc.Id, IdUser = studentPg.Id, IsConfirmed = true, StatusRegister = true },
+                    new UserInscriptionModality { IdInscriptionModality = empInsc.Id, IdUser = studentEmp.Id, IsConfirmed = true, StatusRegister = true });
+
+                context.Set<TeacherEnabledCargo>().Add(new TeacherEnabledCargo
+                {
+                    IdUser = teacher.Id,
+                    IdTypeTeachingAssignment = asesorType.Id,
+                    StatusRegister = true
+                });
+                await context.SaveChangesAsync();
+
+                pgInscriptionId = pgInsc.Id;
+                empInscriptionId = empInsc.Id;
+                studentPgId = studentPg.Id;
+                studentEmpId = studentEmp.Id;
+                teacherId = teacher.Id;
+                asesorTypeId = asesorType.Id;
+            }
+
+            // 1. Estudiante en PROYECTO_GRADO intentando preseleccionar ASESOR -> 400 BadRequest
+            using (var pgReq = new HttpRequestMessage(HttpMethod.Post, "/api/TeachingAssignment"))
+            {
+                pgReq.Headers.Add("X-Test-UserId", studentPgId.ToString());
+                pgReq.Headers.Add("X-Test-Permissions", PermissionCodes.ProyectoGrado.N3PGRP);
+                pgReq.Content = JsonContent.Create(new TeachingAssignmentDto
+                {
+                    IdInscriptionModality = pgInscriptionId,
+                    IdTeacher = teacherId,
+                    IdTypeTeachingAssignment = asesorTypeId,
+                    IsConfirmed = false,
+                    StatusRegister = true
+                });
+
+                var pgRes = await _client.SendAsync(pgReq);
+                pgRes.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+                var body = await pgRes.Content.ReadFromJsonAsync<ApiResponse<TeachingAssignmentDto>>();
+                body!.Errors.Should().Contain("En Proyecto de Grado los estudiantes solo pueden preseleccionar Director o Co-Director; el Asesor es asignado por el comité.");
+            }
+
+            // 2. Estudiante en EMPRENDIMIENTO preseleccionando ASESOR -> 201 Created (permitido)
+            using (var empReq = new HttpRequestMessage(HttpMethod.Post, "/api/TeachingAssignment"))
+            {
+                empReq.Headers.Add("X-Test-UserId", studentEmpId.ToString());
+                empReq.Headers.Add("X-Test-Permissions", PermissionCodes.Emprendimiento.N2EMR);
+                empReq.Content = JsonContent.Create(new TeachingAssignmentDto
+                {
+                    IdInscriptionModality = empInscriptionId,
+                    IdTeacher = teacherId,
+                    IdTypeTeachingAssignment = asesorTypeId,
+                    IsConfirmed = false,
+                    StatusRegister = true
+                });
+
+                var empRes = await _client.SendAsync(empReq);
+                empRes.StatusCode.Should().Be(HttpStatusCode.Created);
+                var body = await empRes.Content.ReadFromJsonAsync<ApiResponse<TeachingAssignmentDto>>();
+                body!.Data!.IsConfirmed.Should().BeFalse();
+            }
+
+            // 3. Comité (N4PGPPA) asignando ASESOR confirmado en PROYECTO_GRADO -> 201 Created
+            using (var committeeReq = new HttpRequestMessage(HttpMethod.Post, "/api/TeachingAssignment"))
+            {
+                committeeReq.Headers.Add("X-Test-UserId", "999");
+                committeeReq.Headers.Add("X-Test-Permissions", PermissionCodes.ProyectoGrado.N4PGPPA);
+                committeeReq.Content = JsonContent.Create(new TeachingAssignmentDto
+                {
+                    IdInscriptionModality = pgInscriptionId,
+                    IdTeacher = teacherId,
+                    IdTypeTeachingAssignment = asesorTypeId,
+                    IsConfirmed = true,
+                    StatusRegister = true
+                });
+
+                var committeeRes = await _client.SendAsync(committeeReq);
+                committeeRes.StatusCode.Should().Be(HttpStatusCode.Created);
+                var body = await committeeRes.Content.ReadFromJsonAsync<ApiResponse<TeachingAssignmentDto>>();
+                body!.Data!.IsConfirmed.Should().BeTrue();
+            }
+        }
     }
 }

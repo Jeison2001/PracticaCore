@@ -68,7 +68,7 @@ namespace Api.Controllers
         /// <summary>
         /// Busca un estudiante activo por identificación exponiendo únicamente datos mínimos de contacto.
         /// </summary>
-        [RequirePermission(PermissionCodes.ModalidadesGrado.N2MGR)]
+        [RequirePermission(PermissionCodes.ModalidadesGrado.N2MGR, PermissionCodes.ModalidadesGrado.N3MGPI)]
         [HttpGet("student-lookup")]
         public async Task<IActionResult> StudentLookup([FromQuery] string? identification)
         {

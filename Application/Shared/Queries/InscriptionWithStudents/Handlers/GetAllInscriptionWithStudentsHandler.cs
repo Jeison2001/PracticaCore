@@ -114,6 +114,8 @@ namespace Application.Shared.Queries.InscriptionWithStudents.Handlers
                 StateInscriptionCode = row.StateInscriptionCode,
                 StageModalityName = row.StageModalityName,
                 StageOrder = row.StageOrder,
+                MaxStudents = row.MaxStudents,
+                MaxSpecificObjectives = row.MaxSpecificObjectives,
                 Students = row.Students.Select(MapStudent).ToList(),
             };
         }

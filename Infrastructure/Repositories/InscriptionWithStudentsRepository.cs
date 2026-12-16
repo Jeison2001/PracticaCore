@@ -135,6 +135,8 @@ namespace Infrastructure.Repositories
                     StateInscriptionCode = im.StateInscription.Code,
                     StageModalityName = im.StageModality != null ? im.StageModality.Name : null,
                     StageOrder = im.StageModality != null ? (int?)im.StageModality.StageOrder : null,
+                    MaxStudents = im.Modality.MaxStudents,
+                    MaxSpecificObjectives = im.Modality.MaxSpecificObjectives,
                 })
                 .ToListAsync(cancellationToken);
 
@@ -188,6 +190,8 @@ namespace Infrastructure.Repositories
                 StateInscriptionCode = r.StateInscriptionCode,
                 StageModalityName = r.StageModalityName,
                 StageOrder = r.StageOrder,
+                MaxStudents = r.MaxStudents,
+                MaxSpecificObjectives = r.MaxSpecificObjectives,
                 Students = studentsByInscription.TryGetValue(r.Inscription.Id, out var list)
                     ? list
                     : new List<UserInscriptionModality>(),
