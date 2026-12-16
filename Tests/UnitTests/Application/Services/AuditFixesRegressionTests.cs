@@ -28,6 +28,7 @@ using Domain.Common.Teachers;
 using Domain.Common.Users;
 using Domain.Constants;
 using Domain.Entities;
+using Domain.Exceptions;
 using Domain.Enums;
 using Domain.Events;
 using Domain.Interfaces.Repositories;
@@ -1074,6 +1075,116 @@ namespace Tests.UnitTests.Application.Services
                     .Should().ThrowAsync<InvalidOperationException>()
                     .WithMessage("*rechazo*");
             }
+        }
+
+        [Fact]
+        public async Task DocumentAccessGuard_Emprendimiento_CommitteeCanUploadConceptDocument_StudentAndUnrelatedUserBlocked()
+        {
+            using var context = CreateInMemoryContext();
+            var uow = new UnitOfWork(context, Mock.Of<IMediator>(), NullLogger<UnitOfWork>.Instance);
+
+            context.Set<Modality>().Add(new Modality
+            {
+                Id = 10,
+                Code = ModalityCodes.Emprendimiento,
+                Name = "Emprendimiento",
+                RequiresApproval = true,
+                StatusRegister = true
+            });
+
+            context.Set<StateInscription>().Add(new StateInscription
+            {
+                Id = 2,
+                Code = StateInscriptionCodes.Aprobado,
+                Name = "Aprobado",
+                IsFinalStateForStage = true,
+                StatusRegister = true
+            });
+
+            context.Set<StageModality>().AddRange(
+                new StageModality { Id = 20, IdModality = 10, Code = StageModalityCodes.EmpFasePropuesta, Name = "Fase 1 Propuesta", StageOrder = 1, StatusRegister = true },
+                new StageModality { Id = 21, IdModality = 10, Code = StageModalityCodes.EmpFasePlanNegocio, Name = "Fase 2 Plan de Negocios", StageOrder = 2, StatusRegister = true });
+
+            context.Set<StateStage>().Add(new StateStage
+            {
+                Id = 130,
+                IdStageModality = 21,
+                Code = StateStageCodes.EmpPlanRadicado,
+                Name = "Plan de Negocios Radicado",
+                IsFinalStateForStage = false,
+                IsFinalStateForModalityOverall = false,
+                IsRejectionState = false,
+                StatusRegister = true
+            });
+
+            context.Set<DocumentClass>().AddRange(
+                new DocumentClass { Id = 1, Code = DocumentClassCodes.DocEntregableEst, Name = "Entregable Estudiante", StatusRegister = true },
+                new DocumentClass { Id = 4, Code = DocumentClassCodes.DocEvaluacionConcepto, Name = "Concepto de Evaluación", StatusRegister = true });
+
+            context.Set<DocumentType>().AddRange(
+                new DocumentType { Id = 200, IdDocumentClass = 1, IdStageModality = 21, Code = "EMP_DOC_PLAN_TEST", Name = "Plan de Negocios", StatusRegister = true },
+                new DocumentType { Id = 201, IdDocumentClass = 4, IdStageModality = 21, Code = "EMP_CONCEPTO_PLAN_TEST", Name = "Concepto del Comité Plan de Negocios", StatusRegister = true });
+
+            context.Set<InscriptionModality>().Add(new InscriptionModality
+            {
+                Id = 960,
+                IdModality = 10,
+                IdStateInscription = 2,
+                IdStageModality = 21,
+                StatusRegister = true
+            });
+
+            // 401: estudiante confirmado de la inscripción. 402: comité sin asignación docente.
+            context.Set<UserInscriptionModality>().Add(new UserInscriptionModality
+            {
+                Id = 2,
+                IdInscriptionModality = 960,
+                IdUser = 401,
+                IsConfirmed = true,
+                StatusRegister = true
+            });
+
+            context.Set<Entrepreneurship>().Add(new Entrepreneurship
+            {
+                Id = 960,
+                IdStateStage = 130,
+                InitiativeTitle = "EcoRutas prueba",
+                StatusRegister = true
+            });
+
+            await context.SaveChangesAsync();
+
+            var guard = new DocumentAccessGuard(uow);
+
+            // Regresión: el switch de HasStageManagementPermission no contemplaba EMPRENDIMIENTO
+            // y el comité no podía subir el Concepto del Comité (403 en el flujo real).
+            await FluentActions.Awaiting(() => guard.EnsureUserCanModifyAsync(
+                    new Document { IdInscriptionModality = 960, IdDocumentType = 201 },
+                    currentUserId: 402,
+                    userPermissions: new[] { PermissionCodes.Emprendimiento.N3EMSGR }))
+                .Should().NotThrowAsync();
+
+            await FluentActions.Awaiting(() => guard.EnsureUserCanModifyAsync(
+                    new Document { IdInscriptionModality = 960, IdDocumentType = 201 },
+                    currentUserId: 402,
+                    userPermissions: new[] { PermissionCodes.Emprendimiento.N3EMSGG }))
+                .Should().NotThrowAsync();
+
+            // Sin permisos de gestión/revisión de Emprendimiento sigue denegado.
+            await FluentActions.Awaiting(() => guard.EnsureUserCanModifyAsync(
+                    new Document { IdInscriptionModality = 960, IdDocumentType = 201 },
+                    currentUserId: 402,
+                    userPermissions: new[] { "N1CF" }))
+                .Should().ThrowAsync<ForbiddenAccessException>()
+                .WithMessage("*documentos de evaluacion o registro academico*");
+
+            // El estudiante de la inscripción nunca puede emitir el concepto.
+            await FluentActions.Awaiting(() => guard.EnsureUserCanModifyAsync(
+                    new Document { IdInscriptionModality = 960, IdDocumentType = 201 },
+                    currentUserId: 401,
+                    userPermissions: new[] { PermissionCodes.Emprendimiento.N3EMSGR }))
+                .Should().ThrowAsync<ForbiddenAccessException>()
+                .WithMessage("*Los estudiantes no pueden*");
         }
 
         [Fact]

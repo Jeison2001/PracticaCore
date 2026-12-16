@@ -445,6 +445,7 @@ namespace Application.Common.Services.Documents
                 ModalityCodes.PublicacionArticulo => userPermissions.Contains(PermissionCodes.PublicacionArticulo.N3PCSGG),
                 ModalityCodes.GradoPromedio => userPermissions.Contains(PermissionCodes.GradoPromedio.N3GPSGG),
                 ModalityCodes.SaberPro => userPermissions.Contains(PermissionCodes.SaberPro.N3SPSGG),
+                ModalityCodes.Emprendimiento => EntrepreneurshipPermissions.Any(userPermissions.Contains),
                 _ => false,
             };
         }
