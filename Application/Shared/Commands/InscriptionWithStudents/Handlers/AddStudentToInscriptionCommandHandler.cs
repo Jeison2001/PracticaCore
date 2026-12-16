@@ -85,7 +85,7 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
                         "No se pueden agregar integrantes a una inscripción rechazada definitivamente.");
                 }
 
-                if (await HasFinalOverallModalityStateAsync(inscription.Id, cancellationToken))
+                if (await HasFinalOverallModalityStateAsync(_unitOfWork, inscription.Id, cancellationToken))
                 {
                     throw new InvalidOperationException(
                         "No se pueden agregar integrantes porque la modalidad ya alcanzó un estado final global.");
@@ -224,15 +224,20 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
                     });
                 }
 
-                // Sincronizar permisos progresivos acumulados hasta la fase actual (si la inscripción ya está en curso)
-                if (inscription.IdStageModality.HasValue)
+                // Sincronizar permisos progresivos acumulados hasta la fase actual (si ya tiene fase o está APROBADO/NO_APLICA)
+                var isApprovedOrAutoApplied =
+                    string.Equals(stateInscription.Code, StateInscriptionCodes.Aprobado, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(stateInscription.Code, StateInscriptionCodes.NoAplica, StringComparison.OrdinalIgnoreCase);
+
+                if (inscription.IdStageModality.HasValue || isApprovedOrAutoApplied)
                 {
-                    var currentStage = await _unitOfWork.GetRepository<StageModality, int>()
-                        .GetByIdAsync(inscription.IdStageModality.Value);
+                    StageModality? currentStage = inscription.IdStageModality.HasValue
+                        ? await _unitOfWork.GetRepository<StageModality, int>().GetByIdAsync(inscription.IdStageModality.Value)
+                        : null;
 
                     var accumulatedPermissions = PermissionAssignmentService.GetAccumulatedStudentPermissionsUpToStage(
                         modality.Code,
-                        currentStage?.StageOrder,
+                        currentStage?.StageOrder ?? 1,
                         currentStage?.Code);
 
                     if (accumulatedPermissions.Length > 0)
@@ -274,48 +279,51 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
                 cancellationToken);
         }
 
-        private async Task<bool> HasFinalOverallModalityStateAsync(int inscriptionId, CancellationToken cancellationToken)
+        internal static async Task<bool> HasFinalOverallModalityStateAsync(
+            IUnitOfWork unitOfWork,
+            int inscriptionId,
+            CancellationToken cancellationToken)
         {
             var stateStageIds = new HashSet<int>();
 
-            var proposal = await _unitOfWork.GetRepository<Proposal, int>().GetByIdAsync(inscriptionId);
+            var proposal = await unitOfWork.GetRepository<Proposal, int>().GetByIdAsync(inscriptionId);
             if (proposal is { StatusRegister: true }) stateStageIds.Add(proposal.IdStateStage);
 
-            var preliminary = await _unitOfWork.GetRepository<PreliminaryProject, int>().GetByIdAsync(inscriptionId);
+            var preliminary = await unitOfWork.GetRepository<PreliminaryProject, int>().GetByIdAsync(inscriptionId);
             if (preliminary is { StatusRegister: true }) stateStageIds.Add(preliminary.IdStateStage);
 
-            var projectFinal = await _unitOfWork.GetRepository<ProjectFinal, int>().GetByIdAsync(inscriptionId);
+            var projectFinal = await unitOfWork.GetRepository<ProjectFinal, int>().GetByIdAsync(inscriptionId);
             if (projectFinal is { StatusRegister: true }) stateStageIds.Add(projectFinal.IdStateStage);
 
-            var presentations = await _unitOfWork.GetRepository<ProjectPresentation, int>()
+            var presentations = await unitOfWork.GetRepository<ProjectPresentation, int>()
                 .GetAllAsync(p => p.Id == inscriptionId && p.StatusRegister);
             foreach (var pres in presentations) stateStageIds.Add(pres.IdStateStage);
 
-            var practice = await _unitOfWork.GetRepository<AcademicPractice, int>().GetByIdAsync(inscriptionId);
+            var practice = await unitOfWork.GetRepository<AcademicPractice, int>().GetByIdAsync(inscriptionId);
             if (practice is { StatusRegister: true }) stateStageIds.Add(practice.IdStateStage);
 
-            var coTerminal = await _unitOfWork.GetRepository<CoTerminal, int>().GetByIdAsync(inscriptionId);
+            var coTerminal = await unitOfWork.GetRepository<CoTerminal, int>().GetByIdAsync(inscriptionId);
             if (coTerminal is { StatusRegister: true }) stateStageIds.Add(coTerminal.IdStateStage);
 
-            var seminar = await _unitOfWork.GetRepository<Seminar, int>().GetByIdAsync(inscriptionId);
+            var seminar = await unitOfWork.GetRepository<Seminar, int>().GetByIdAsync(inscriptionId);
             if (seminar is { StatusRegister: true }) stateStageIds.Add(seminar.IdStateStage);
 
-            var article = await _unitOfWork.GetRepository<ScientificArticle, int>().GetByIdAsync(inscriptionId);
+            var article = await unitOfWork.GetRepository<ScientificArticle, int>().GetByIdAsync(inscriptionId);
             if (article is { StatusRegister: true }) stateStageIds.Add(article.IdStateStage);
 
-            var avg = await _unitOfWork.GetRepository<AcademicAverage, int>().GetByIdAsync(inscriptionId);
+            var avg = await unitOfWork.GetRepository<AcademicAverage, int>().GetByIdAsync(inscriptionId);
             if (avg is { StatusRegister: true }) stateStageIds.Add(avg.IdStateStage);
 
-            var saberPro = await _unitOfWork.GetRepository<SaberPro, int>().GetByIdAsync(inscriptionId);
+            var saberPro = await unitOfWork.GetRepository<SaberPro, int>().GetByIdAsync(inscriptionId);
             if (saberPro is { StatusRegister: true }) stateStageIds.Add(saberPro.IdStateStage);
 
-            var entrepreneurship = await _unitOfWork.GetRepository<Entrepreneurship, int>().GetByIdAsync(inscriptionId);
+            var entrepreneurship = await unitOfWork.GetRepository<Entrepreneurship, int>().GetByIdAsync(inscriptionId);
             if (entrepreneurship is { StatusRegister: true }) stateStageIds.Add(entrepreneurship.IdStateStage);
 
             if (stateStageIds.Count == 0)
                 return false;
 
-            return await _unitOfWork.GetRepository<StateStage, int>()
+            return await unitOfWork.GetRepository<StateStage, int>()
                 .AnyAsync(s => stateStageIds.Contains(s.Id) && s.IsFinalStateForModalityOverall, cancellationToken);
         }
     }

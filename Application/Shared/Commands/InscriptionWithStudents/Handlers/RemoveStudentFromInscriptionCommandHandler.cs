@@ -58,6 +58,24 @@ namespace Application.Shared.Commands.InscriptionWithStudents.Handlers
                     throw new KeyNotFoundException($"No se encontró la inscripción activa con ID {request.InscriptionModalityId}.");
                 }
 
+                var stateInscription = await _unitOfWork.GetRepository<StateInscription, int>()
+                    .GetByIdAsync(inscription.IdStateInscription);
+
+                if (inscription.IsFinalRejection ||
+                    stateInscription == null ||
+                    stateInscription.IsRejectionState ||
+                    string.Equals(stateInscription.Code, StateInscriptionCodes.Rechazado, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException(
+                        "No se pueden retirar integrantes de una inscripción rechazada definitivamente.");
+                }
+
+                if (await AddStudentToInscriptionCommandHandler.HasFinalOverallModalityStateAsync(_unitOfWork, inscription.Id, cancellationToken))
+                {
+                    throw new InvalidOperationException(
+                        "No se pueden retirar integrantes porque la modalidad ya alcanzó un estado final global.");
+                }
+
                 var uimRepo = _unitOfWork.GetRepository<UserInscriptionModality, int>();
                 var activeLinks = (await uimRepo.GetAllAsync(
                     x => x.IdInscriptionModality == inscription.Id && x.StatusRegister)).ToList();
